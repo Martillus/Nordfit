@@ -24,7 +24,7 @@ En local: `python3 -m http.server` dentro de esta carpeta y abrir `http://localh
 - Las sesiones no se acumulan: lo que no se usa en el mes se pierde.
 - Pago del bono: solo Bizum y transferencia. Al pulsar "Pagar bono" se muestran primero los datos de Bizum y después los de la transferencia, con el concepto; el cliente indica cuál ha usado, reserva ya y el pago queda pendiente hasta que el dueño lo confirma en /admin.
 - Cancelación gratis hasta 24 h antes; después, la sesión se descuenta.
-- No se pueden pedir cambios con menos de 2 h de antelación.
+- No se pueden pedir cambios con menos de 24 h de antelación.
 - Bloqueos: cada entrenador bloquea sus días u horas; Sergio puede bloquear a cualquiera o cerrar el estudio entero (festivos). Los clientes no pueden reservar en esos huecos y, si había reservas, se cancelan y vuelven al bono.
 
 ## Pendiente de confirmar con el dueño

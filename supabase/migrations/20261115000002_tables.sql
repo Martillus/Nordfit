@@ -7,7 +7,7 @@ create table public.settings (
   timezone         text not null default 'Europe/Madrid',
   session_minutes  smallint not null default 60 check (session_minutes between 15 and 240),
   cancel_hours     smallint not null default 24 check (cancel_hours between 0 and 168),
-  min_change_hours smallint not null default 2 check (min_change_hours between 0 and 168),
+  min_change_hours smallint not null default 24 check (min_change_hours between 0 and 168),
   bank_holder      text,
   iban             text check (iban is null or replace(iban, ' ', '') ~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}$'),
   bizum_phone      text,

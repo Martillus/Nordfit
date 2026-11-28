@@ -33,7 +33,7 @@ window.NF = (() => {
     jesus: { 1: [9, 16], 2: [9, 16], 3: [9, 16], 4: [9, 16], 5: [9, 16], 6: [9, 13] }
   };
   const CANCEL_HOURS = 24;
-  const MIN_LEAD_HOURS = 2;
+  const MIN_LEAD_HOURS = 24;
 
   /* ---------------- Fechas ---------------- */
   const pad = n => String(n).padStart(2, '0');

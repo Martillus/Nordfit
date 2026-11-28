@@ -4,7 +4,7 @@
 -- Pendiente de que el dueño lo confirme o lo complete: emails del equipo, turnos, IBAN, titular y Bizum.
 
 insert into public.settings (id, studio_name, timezone, session_minutes, cancel_hours, min_change_hours, whatsapp_phone)
-values (true, 'Nordfit', 'Europe/Madrid', 60, 24, 2, '+34 687 38 69 17');
+values (true, 'Nordfit', 'Europe/Madrid', 60, 24, 24, '+34 687 38 69 17');
 
 insert into public.plans (code, name, short_name, monthly_price, single_price, sessions_per_month, is_group, sort_order) values
   ('personal', 'Personal 1:1',   '1:1',    360, 50, 8, false, 1),

@@ -212,7 +212,7 @@
         h('div', null, h('strong', null, `${NF.hourLabel(b.h)} – ${NF.hourLabel(b.h + 1)}`), h('span.muted', null, `${NF.PLANS[b.kind].name} con ${NF.trainer(b.trainer).name}`),
           r ? h('small.day-sess__req', null, icon('clock'), `Cambio pedido al ${shortWhen(r.to.date, r.to.h)} · pendiente`) : null),
         r ? h('button.link-btn', { type: 'button', onclick: () => { NF.cancelRequest(r.id); toast('Solicitud anulada.'); renderAll(); } }, 'Anular solicitud')
-          : future(b) ? btn('Pedir cambio', { cls: 'btn--dark btn--sm', noIcon: true, onclick: () => startChange(b.id) }) : h('span.muted.small', null, NF.at(b.date, b.h).getTime() < Date.now() ? 'Hecha' : 'Es en menos de 2 h'));
+          : future(b) ? btn('Pedir cambio', { cls: 'btn--dark btn--sm', noIcon: true, onclick: () => startChange(b.id) }) : h('span.muted.small', null, NF.at(b.date, b.h).getTime() < Date.now() ? 'Hecha' : 'Es en menos de 24 h'));
     })));
     return box;
   }
