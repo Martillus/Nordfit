@@ -315,3 +315,4 @@ html.no-js .loader { display: none; }
   .is-in .account-chip { width: auto; padding: 0 9px; }
   .is-in .account-chip__txt { display: none; }
 }
+.account-chip__ini svg { width: 16px; height: 16px; }

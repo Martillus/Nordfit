@@ -13,21 +13,25 @@
   };
 
   /* ---------------- Sesión del área de clientes ----------------
-     Con sesión iniciada, "Reserva tus clases" pasa a ser el acceso a Mi cuenta */
+     Con sesión de cliente, "Reserva tus clases" pasa a ser "Tu cuenta" con sus iniciales.
+     store.js guarda quién es (nf-who) al entrar; la sesión en sí la guarda Supabase (nf-auth).
+     Si hay sesión pero aún no se sabe quién es, también se muestra "Tu cuenta" */
   try {
-    // La marca la guarda store.js al entrar y la borra al salir (la sesión real la lleva Supabase)
     const ses = JSON.parse(localStorage.getItem('nf-who') || 'null');
-    if (ses && ses.role === 'client') {
+    const signedIn = !!localStorage.getItem('nf-auth');
+    if (signedIn && (!ses || ses.role === 'client')) {
       html.classList.add('is-in');
       document.querySelectorAll('[data-account] .account-chip').forEach(a => {
-        a.href = 'cuenta.html'; a.dataset.label = 'Mi cuenta'; a.setAttribute('aria-label', 'Mi cuenta');
+        const icon = a.querySelector('svg');
+        a.href = 'cuenta.html'; a.dataset.label = 'Tu cuenta'; a.setAttribute('aria-label', 'Tu cuenta');
         a.textContent = '';
-        const ini = document.createElement('span'); ini.className = 'account-chip__ini'; ini.textContent = ses.initials || '·';
-        const txt = document.createElement('span'); txt.className = 'account-chip__txt'; txt.textContent = 'Mi cuenta';
+        const ini = document.createElement('span'); ini.className = 'account-chip__ini';
+        if (ses && ses.initials) ini.textContent = ses.initials; else if (icon) ini.append(icon);
+        const txt = document.createElement('span'); txt.className = 'account-chip__txt'; txt.textContent = 'Tu cuenta';
         a.append(ini, txt);
       });
-      document.querySelectorAll('[data-account-link]').forEach(a => { a.href = 'cuenta.html'; a.dataset.label = 'Mi cuenta'; });
-      document.querySelectorAll('[data-account-text]').forEach(t => { t.textContent = 'Mi cuenta'; });
+      document.querySelectorAll('[data-account-link]').forEach(a => { a.href = 'cuenta.html'; a.dataset.label = 'Tu cuenta'; });
+      document.querySelectorAll('[data-account-text]').forEach(t => { t.textContent = 'Tu cuenta'; });
     }
   } catch (e) { /* sin almacenamiento: se queda el botón de reserva */ }
 
