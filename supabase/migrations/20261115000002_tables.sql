@@ -35,6 +35,7 @@ create table public.plans (
 );
 comment on table public.plans is 'Bonos mensuales. Las sesiones no usadas no pasan al mes siguiente.';
 comment on column public.plans.monthly_price is 'Precio del bono al mes por persona, IVA incluido';
+comment on column public.plans.single_price is 'Precio orientativo de una sesión suelta. Solo informativo (se muestra en la web pública): las sesiones sueltas no se venden desde el sistema, el interesado contacta con Sergio.';
 
 -- Equipo: dueño y entrenadores
 create table public.staff (
