@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Panel Nordfit</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0d121a">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Montserrat:wght@200;300;600;700;800;900&display=swap">
+<link rel="stylesheet" href="assets/css/styles.css">
+<link rel="stylesheet" href="assets/css/pages.css">
+<link rel="stylesheet" href="assets/css/area.css">
+</head>
+<body class="adm-body">
+
+<p class="adm-loading" data-loading role="status">Cargando…</p>
+
+<!-- Acceso -->
+<main class="adm-login" data-login hidden>
+  <div class="adm-login__card">
+    <img src="assets/img/nordfit-logo.svg" alt="Nordfit" class="adm-login__logo" width="120" height="80">
+    <h1 class="display h-sm">Panel <span class="thin">privado</span></h1>
+    <form class="adm-form" novalidate>
+      <label for="adm-user">Email</label>
+      <input id="adm-user" name="user" type="email" autocomplete="username" required>
+      <label for="adm-pass">Contraseña</label>
+      <input id="adm-pass" name="pass" type="password" autocomplete="current-password" required>
+      <p class="adm-form__err" role="alert" hidden>Email o contraseña incorrectos.</p>
+      <button class="btn" type="submit"><span class="roll"><span>Entrar</span><span aria-hidden="true">Entrar</span></span><span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 13L13 3M5 3h8v8"/></svg></span></button>
+    </form>
+    <p class="adm-login__help">¿Has olvidado la contraseña? Escríbenos y te la restablecemos.</p>
+  </div>
+</main>
+
+<!-- Panel -->
+<div class="adm" data-app hidden>
+  <aside class="adm-side">
+    <a class="adm-brand" href="index.html" aria-label="Ir a la web pública">
+      <img src="assets/img/nordfit-logo.svg" alt="" width="40" height="27"><span>Panel</span>
+    </a>
+    <nav class="adm-nav" aria-label="Secciones del panel" data-nav></nav>
+    <div class="adm-side__foot">
+      <span class="adm-user" data-user></span>
+      <button type="button" class="link-btn link-btn--light" data-password>Cambiar contraseña</button>
+      <button type="button" class="link-btn link-btn--light" data-logout>Cerrar sesión</button>
+    </div>
+  </aside>
+  <main class="adm-main" id="main" tabindex="-1" data-main></main>
+</div>
+
+<script src="assets/js/vendor/supabase-2.45.4.js"></script>
+<script src="assets/js/area/config.js"></script>
+<script src="assets/js/area/store.js"></script>
+<script src="assets/js/area/ui.js"></script>
+<script src="assets/js/area/admin.js"></script>
+</body>
+</html>

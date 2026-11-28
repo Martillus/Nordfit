@@ -3,9 +3,13 @@
   "framework": null,
   "buildCommand": "node vercel-build.js",
   "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/admin", "destination": "/admin.html" }
+  ],
   "redirects": [
-    { "source": "/admin", "destination": "/web/admin.html" },
-    { "source": "/web", "destination": "/web/index.html" }
+    { "source": "/demo", "destination": "/demo/index.html" },
+    { "source": "/web", "destination": "/demo/web/index.html" },
+    { "source": "/web/:path*", "destination": "/demo/web/:path*" }
   ],
   "headers": [
     {

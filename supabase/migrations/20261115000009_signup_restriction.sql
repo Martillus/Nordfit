@@ -13,11 +13,11 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_email extensions.citext := nullif(trim(event -> 'user' ->> 'email'), '')::extensions.citext;
+  v_email text := lower(nullif(trim(event -> 'user' ->> 'email'), ''));
 begin
   if v_email is not null and (
-       exists (select 1 from public.clients c where c.email = v_email and c.active)
-    or exists (select 1 from public.staff s   where s.email = v_email and s.active)
+       exists (select 1 from public.clients c where lower(c.email::text) = v_email and c.active)
+    or exists (select 1 from public.staff s   where lower(s.email::text) = v_email and s.active)
   ) then
     return '{}'::jsonb;
   end if;
@@ -28,3 +28,5 @@ end $$;
 
 grant execute on function public.hook_only_registered_users(jsonb) to supabase_auth_admin;
 revoke execute on function public.hook_only_registered_users(jsonb) from authenticated, anon, public;
+-- El enlace automático de cuentas (trigger en auth.users) usa funciones del esquema private
+grant usage on schema private to supabase_auth_admin;
