@@ -67,6 +67,7 @@ window.NF = (() => {
   let me = null;      // quién ha entrado
   let mem = null;     // copia en memoria de lo que puede ver
   let staffById = {};
+  let slotCache = {};  // huecos libres por mes y entrenador (área de clientes)
 
   const BOOKING_STATUS = { scheduled: 'ok', cancelled: 'cancelled', late_cancelled: 'late' };
 
@@ -74,7 +75,8 @@ window.NF = (() => {
     const since = addMonths(thisMonth(), -6) + '-01';
     const isStaff = me && me.kind === 'staff';
     const isOwner = isStaff && me.role === 'owner';
-    const [settings, plans, staff, hours, shifts, groups, clients, sched, closures, absences, bookings, payments, requests, reminders] = await Promise.all([
+    const isClient = me && me.kind === 'client';
+    const [settings, plans, staff, hours, shifts, groups, clients, sched, closures, absences, bookings, payments, requests, reminders, receipts] = await Promise.all([
       q(sb.from('settings').select('*').maybeSingle()),
       q(sb.from('plans').select('*').order('sort_order')),
       q(sb.from('staff').select('id, name, role, title, active').order('role').order('name')),
@@ -88,8 +90,10 @@ window.NF = (() => {
       all(() => sb.from('bookings').select('*').gte('date', since).order('date').order('start_hour')),
       all(() => sb.from('payments').select('*').gte('month', addMonths(thisMonth(), -12) + '-01')),
       all(() => sb.from('change_requests').select('*').or(`status.eq.pending,created_at.gte.${since}`)),
-      isOwner ? q(sb.from('payment_reminders').select('*')) : Promise.resolve([])
+      isOwner ? q(sb.from('payment_reminders').select('*')) : Promise.resolve([]),
+      isClient ? q(sb.from('payment_receipts').select('*').is('voided_at', null)) : Promise.resolve([])
     ]);
+    slotCache = {};
 
     staffById = Object.fromEntries(staff.map(s => [s.id, { id: s.id, name: s.name, role: s.role, title: s.title, active: s.active, slug: slug(s.name) }]));
     api.TRAINERS = staff.filter(s => s.active).map(s => staffById[s.id]);
@@ -152,7 +156,11 @@ window.NF = (() => {
         approver: r.approver_id, status: r.status, note: r.note || '', decisionNote: r.decision_note || '',
         created: r.created_at, decidedAt: r.decided_at, decidedBy: r.decided_by
       })),
-      reminders: reminders.map(x => ({ client: x.client_id, month: x.month.slice(0, 7), at: x.sent_at }))
+      reminders: reminders.map(x => ({ client: x.client_id, month: x.month.slice(0, 7), at: x.sent_at })),
+      receipts: receipts.map(x => ({
+        id: x.id, payment: x.payment_id, number: x.number, issuedAt: x.issued_at, clientName: x.client_name,
+        planName: x.plan_name, month: x.month.slice(0, 7), amount: Number(x.amount), method: x.method, paidAt: x.paid_at
+      }))
     };
     return mem;
   }
@@ -169,6 +177,10 @@ window.NF = (() => {
       const c = await q(sb.from('clients').select('id, full_name, active').eq('user_id', user.id).maybeSingle());
       if (c && c.active) me = { kind: 'client', role: 'client', id: c.id, name: c.full_name, email: user.email, initials: initials(c.full_name) };
     }
+    try {
+      if (me) localStorage.setItem('nf-who', JSON.stringify({ role: me.kind === 'client' ? 'client' : 'staff', initials: me.initials }));
+      else localStorage.removeItem('nf-who');
+    } catch (e) { /* sin almacenamiento */ }
     if (me) await load();
     return me;
   }
@@ -190,7 +202,21 @@ window.NF = (() => {
       }
       return { ok: true, me: m };
     },
-    async logout() { await sb.auth.signOut(); me = null; mem = null; },
+    async logout() {
+      await sb.auth.signOut();
+      me = null; mem = null;
+      try { localStorage.removeItem('nf-who'); } catch (e) { /* sin almacenamiento */ }
+    },
+    // Clientes: enlace de acceso por email. Solo se crea la cuenta si el email está dado de alta
+    // (lo comprueba el hook «Before User Created» de Supabase)
+    async sendLink(email) {
+      const redirect = new URL('cuenta.html', window.location.href).href;
+      const { error } = await sb.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true, emailRedirectTo: redirect } });
+      if (!error) return { ok: true };
+      if (error.status === 403 || /no está registrado|not allowed|signups/i.test(error.message)) return { unknown: true };
+      if (error.status === 429 || /rate limit|only request this after/i.test(error.message)) return { error: 'Has pedido varios enlaces seguidos. Espera unos minutos y vuelve a intentarlo.' };
+      return { error: friendly(error) };
+    },
     async changePassword(pw) {
       const { error } = await sb.auth.updateUser({ password: pw });
       if (error) throw new Error(/should be different/i.test(error.message) ? 'La contraseña nueva tiene que ser distinta de la actual.' : friendly(error));
@@ -238,6 +264,28 @@ window.NF = (() => {
     const r = mem.reminders.filter(x => x.client === clientId && x.month === month).sort((a, b) => a.at.localeCompare(b.at));
     return r.length ? r[r.length - 1].at : null;
   };
+  const cancelInfo = b => {
+    const hours = (at(b.date, b.h).getTime() - Date.now()) / 3600e3;
+    return { hours, late: hours < api.CANCEL_HOURS, past: hours <= 0 };
+  };
+  const receiptFor = paymentId => mem.receipts.find(r => r.payment === paymentId) || null;
+  // Huecos libres: los calcula la base de datos (ve las sesiones de todos, el cliente solo las suyas)
+  const slotKey = (month, trainerId) => month + '|' + (trainerId || '');
+  const slotsReady = (month, trainerId) => !!slotCache[slotKey(month, trainerId)];
+  async function loadSlots(month, trainerId) {
+    const c = me && me.kind === 'client' ? client(me.id) : null;
+    if (!c) return [];
+    const from = month < thisMonth() ? today() : (month === thisMonth() ? today() : month + '-01');
+    const last = ymd(new Date(parse(month).getFullYear(), parse(month).getMonth() + 1, 0));
+    const group = api.PLANS[c.plan].isGroup;
+    const rows = from > last ? [] : await q(sb.rpc('available_slots_range', { p_from: from, p_to: last, p_trainer: group ? null : (trainerId || c.trainer) }));
+    slotCache[slotKey(month, trainerId)] = rows.map(r => ({
+      date: r.slot_date, h: r.start_hour, trainer: r.trainer_id, kind: group ? 'grupo' : c.plan, group: r.group_id,
+      free: r.free, cap: r.capacity, mine: r.mine, away: false, ok: r.available
+    }));
+    return slotCache[slotKey(month, trainerId)];
+  }
+  const slots = (clientId, date, trainerId) => (slotCache[slotKey(date.slice(0, 7), trainerId)] || []).filter(x => x.date === date);
   const affectedBy = date => mem.bookings.filter(b => b.date === date && b.status === 'ok');
   const affectedByAbsence = f => mem.bookings.filter(b => b.date === f.date && b.trainer === f.trainer && b.status === 'ok' && (f.allDay || (b.h >= f.from && b.h < f.to)));
 
@@ -340,6 +388,22 @@ window.NF = (() => {
     await q(sb.from('class_groups').update({ active: false }).eq('id', id));
   });
 
+  // Área de clientes
+  async function requestChange(clientId, bookingId, to, note) {
+    try {
+      const c = client(clientId);
+      await save(() => rpc('request_change', {
+        p_booking: bookingId, p_date: to.date, p_hour: to.h,
+        p_trainer: api.PLANS[c.plan].isGroup ? null : to.trainer, p_note: note || ''
+      }));
+      return { ok: true };
+    } catch (e) { return { error: e.message }; }
+  }
+  const cancelRequest = reqId => save(() => rpc('withdraw_request', { p_request: reqId }));
+  const cancel = bookingId => save(() => rpc('cancel_booking', { p_booking: bookingId }));
+  const pay = (clientId, month, method) => save(() => rpc('notify_payment', { p_month: month + '-01', p_method: method }));
+  const updateProfile = (clientId, f) => save(() => rpc('update_my_profile', { p_phone: f.phone || '' }));
+
   // Recarga cuando la pestaña vuelve a estar visible (otra persona puede haber cambiado algo)
   const reload = () => (me ? load() : Promise.resolve(null));
 
@@ -347,7 +411,8 @@ window.NF = (() => {
     sb, METHODS, init, reload, db, session,
     ymd, ym, parse, addDays, addMonths, at, today, thisMonth, monthName, monthLabel, dayLabel, hourLabel, cap, money, initials, DAYS, MONTHS,
     client, trainer, closure, isOpen, absences, absencesOn, isAbsent, payment, bookingsOf, usage, groupTaken, trainerBusy, counts,
-    requestFor, requestsFor, lastReminder, affectedBy, affectedByAbsence,
+    requestFor, requestsFor, lastReminder, affectedBy, affectedByAbsence, cancelInfo, receiptFor, slots, slotsReady, loadSlots,
+    requestChange, cancelRequest, cancel, pay, updateProfile,
     setPayment, addPayment, ensureMonth, ensureMonths, remind, saveClient, setSchedule,
     adminCancel, adminBook, decideRequest, toggleClosure, addAbsence, removeAbsence, saveGroup, removeGroup
   });

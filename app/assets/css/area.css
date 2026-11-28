@@ -520,3 +520,7 @@ body:has(.mbar) .toast { bottom: 96px; }
 .adm-loading { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; color: var(--steel); font-size: .95rem; }
 .adm-loading[hidden] { display: none; }
 .adm-login__help { margin: 18px 0 0; font-size: .84rem; color: var(--steel); text-align: center; }
+.auth__err { margin: 0 0 12px; font-size: .9rem; color: #b4532a; }
+.auth__err[hidden] { display: none; }
+.acct-loading { min-height: 60vh; display: grid; place-items: center; margin: 0; color: var(--steel); }
+.acct-loading[hidden] { display: none; }

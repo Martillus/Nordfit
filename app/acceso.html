@@ -70,34 +70,27 @@
           <input id="login-email" name="email" type="email" autocomplete="email" inputmode="email" required placeholder="nombre@correo.com">
           <span class="field__err">Escribe un email válido.</span>
         </div>
+        <p class="auth__err" role="alert" data-error hidden></p>
         <button class="btn btn--dark" type="submit"><span class="roll"><span>Enviarme el enlace</span><span aria-hidden="true">Enviarme el enlace</span></span><span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 13L13 3M5 3h8v8"/></svg></span></button>
       </form>
     </div>
 
     <div data-step="sent" hidden>
       <h2 class="display h-sm">Revisa <span class="thin">tu correo</span></h2>
-      <p class="muted">Hemos enviado un enlace de acceso a <strong data-email></strong>. Caduca en 15 minutos.</p>
-      <div class="auth__sim">
-        <span class="tag-proto">Prototipo</span>
-        <p>Aquí no se envía ningún correo. Pulsa el botón para simular que abres el enlace.</p>
-        <button class="btn btn--dark" type="button" data-open-link><span class="roll"><span>Abrir el enlace</span><span aria-hidden="true">Abrir el enlace</span></span><span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 13L13 3M5 3h8v8"/></svg></span></button>
-      </div>
+      <p class="muted">Hemos enviado un enlace de acceso a <strong data-email></strong>. Ábrelo desde este mismo dispositivo para entrar.</p>
+      <p class="muted">Si no te llega en unos minutos, revisa la carpeta de spam.</p>
       <button class="link-btn" type="button" data-back>Usar otro email</button>
     </div>
 
     <div data-step="unknown" hidden>
       <h2 class="display h-sm">Aún no tienes <span class="thin">cuenta</span></h2>
-      <p class="muted">No encontramos <strong data-email></strong> entre nuestros clientes. Las cuentas se activan después de la valoración inicial, cuando elegimos juntos tu plan.</p>
+      <p class="muted">Ese email no está dado de alta entre nuestros clientes. Las cuentas se activan después de la valoración inicial, cuando elegimos juntos tu plan. Si ya eres cliente, pide a Sergio que revise tu email.</p>
       <div class="auth__actions">
         <a class="btn btn--dark" href="contacto.html" data-label="Contacto" data-magnetic=".3" ><span class="roll"><span>Pedir valoración</span><span aria-hidden="true">Pedir valoración</span></span><span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 13L13 3M5 3h8v8"/></svg></span></a>
         <button class="link-btn" type="button" data-back>Probar con otro email</button>
       </div>
     </div>
 
-    <div class="auth__demo">
-      <span class="tag-proto">Prototipo</span>
-      <p>Cuenta de prueba: <button class="link-btn" type="button" data-demo="lucia@ejemplo.com">lucia@ejemplo.com</button> (1:1 con Sergio) o <button class="link-btn" type="button" data-demo="raul.medina@ejemplo.com">raul.medina@ejemplo.com</button> (grupo reducido).</p>
-    </div>
   </div>
 </section>
 
@@ -127,7 +120,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js"></script>
-<script src="assets/js/area/data.js"></script>
+<script src="assets/js/vendor/supabase-2.45.4.js"></script>
+<script src="assets/js/area/config.js"></script>
+<script src="assets/js/area/store.js"></script>
 <script src="assets/js/area/ui.js"></script>
 <script src="assets/js/area/acceso.js"></script>
 <script src="assets/js/main.js"></script>

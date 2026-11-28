@@ -1,9 +1,36 @@
-/* NORDFIT — Mi cuenta: mi horario, mis sesiones, pagos y datos */
-(() => {
+/* NORDFIT — Mi cuenta: mi horario, mis sesiones, pagos y datos (datos reales en Supabase) */
+(async () => {
   const NF = window.NF;
   const { h, btn, chip, icon, modal, confirm, toast, status } = window.UI;
-  const ses = NF.session.get();
-  if (!ses || ses.role !== 'client' || !NF.client(ses.id)) { NF.session.logout(); window.location.replace('acceso.html'); return; }
+  const loadingEl = document.querySelector('[data-loading]');
+  let ses;
+  try { ses = await NF.init(); } catch (e) {
+    loadingEl.textContent = 'No se ha podido conectar. Revisa internet y recarga la página.';
+    return;
+  }
+  if (!ses || ses.kind !== 'client') {
+    // Con sesión pero sin ficha de cliente activa: el email no está dado de alta
+    const { data } = await NF.sb.auth.getSession();
+    if (data.session && !ses) { await NF.session.logout(); window.location.replace('acceso.html?sin-cuenta'); return; }
+    window.location.replace('acceso.html');
+    return;
+  }
+  loadingEl.hidden = true;
+  document.querySelector('[data-app]').hidden = false;
+  const T = id => NF.trainer(id) || { name: 'tu entrenador' };
+  // Guarda un cambio, avisa del resultado y repinta. Los errores de las reglas llegan ya redactados
+  async function act(task, ok) {
+    try {
+      const r = await task();
+      if (ok) toast(ok, 'ok');
+      renderAll();
+      return r === undefined ? true : r;
+    } catch (e) {
+      toast(e.message || 'No se ha podido guardar.', 'warn');
+      renderAll();
+      return null;
+    }
+  }
 
   const me = () => NF.client(ses.id);
   const plan = () => NF.PLANS[me().plan];
@@ -28,7 +55,7 @@
     const dl = $('[data-stats]');
     dl.replaceChildren(
       h('div', null, h('dt', null, 'Plan'), h('dd', null, plan().name, partner ? h('small', null, ' con ' + partner.name.split(' ')[0]) : null)),
-      h('div', null, h('dt', null, c.plan === 'grupo' ? 'Grupos' : 'Entrenador'), h('dd', null, c.plan === 'grupo' ? 'Todo el equipo' : NF.trainer(c.trainer).name)),
+      h('div', null, h('dt', null, c.plan === 'grupo' ? 'Grupos' : 'Entrenador'), h('dd', null, c.plan === 'grupo' ? 'Todo el equipo' : T(c.trainer).name)),
       h('div', null, h('dt', null, `Bono de ${NF.monthName(cur)}`),
         h('dd', null, h('span.num', null, `${done}/${u.total}`), h('small', null, ' hechas'),
           meter(done, u.total))),
@@ -62,7 +89,7 @@
       if (d) { e.preventDefault(); openTab(tabs[(i + d + tabs.length) % tabs.length].dataset.tab, true); }
     });
   });
-  $('[data-logout]').addEventListener('click', () => { NF.session.logout(); window.location.href = 'index.html'; });
+  $('[data-logout]').addEventListener('click', async () => { await NF.session.logout(); window.location.href = 'index.html'; });
 
   /* ---------------- Mi horario ----------------
      Cada cliente tiene un horario fijo y sus sesiones del mes salen de él.
@@ -72,7 +99,8 @@
   const when = (date, h) => `${NF.dayLabel(date)} a las ${NF.hourLabel(h)}`;
   const shortWhen = (date, h) => { const d = NF.parse(date); return `${NF.DAYS[d.getDay()].slice(0, 3)} ${d.getDate()} ${NF.MONTHS[d.getMonth()].slice(0, 3)} · ${NF.hourLabel(h)}`; };
   const bookingById = id => NF.db().bookings.find(b => b.id === id);
-  const future = b => NF.at(b.date, b.h).getTime() - Date.now() > 2 * 3600e3;
+  // Se puede pedir cambio hasta settings.min_change_hours antes (24 h)
+  const future = b => NF.at(b.date, b.h).getTime() - Date.now() > NF.MIN_CHANGE_HOURS * 3600e3;
   function myBookingsOn(date) {
     return NF.bookingsOf(me().id).filter(b => b.date === date && NF.counts(b));
   }
@@ -90,7 +118,7 @@
   function stopChange() { state.changing = null; state.day = null; renderReservar(); }
 
   function requestStatus(r) {
-    if (r.status === 'pending') return status('pending', `Pendiente de ${NF.trainer(r.approver).name}`);
+    if (r.status === 'pending') return status('pending', `Pendiente de ${T(r.approver).name}`);
     if (r.status === 'accepted') return status('paid', 'Aceptado');
     return status('off', 'Rechazado');
   }
@@ -104,7 +132,18 @@
     const changing = state.changing;
     const moving = changing && changing !== 'recover' ? bookingById(changing) : null;
     if (changing && changing !== 'recover' && !moving) { state.changing = null; return renderReservar(); }
+    if (changing && !NF.slotsReady(state.month, state.trainer)) {
+      panel.replaceChildren(h('p.muted', null, 'Buscando huecos libres…'));
+      NF.loadSlots(state.month, state.trainer).then(renderReservar)
+        .catch(e => { toast('No se han podido cargar los huecos. Inténtalo de nuevo.', 'warn'); state.changing = null; renderReservar(); });
+      return;
+    }
     const u = NF.usage(c.id, state.month);
+    // Sesiones por recuperar: las canceladas sin coste (por el cliente con tiempo, un cierre o una
+    // ausencia del entrenador) menos las ya recuperadas, sin pasar de lo que queda del bono
+    const inMonth = NF.bookingsOf(c.id).filter(b => b.date.startsWith(state.month));
+    const lost = Math.min(u.left, Math.max(0,
+      inMonth.filter(b => b.status === 'cancelled').length - inMonth.filter(b => b.source === 'request' && NF.counts(b)).length));
 
     // Parte de arriba: horario fijo y solicitudes, o aviso del cambio en curso
     let top;
@@ -112,7 +151,7 @@
       top = h('div.notice.notice--warn', null, icon('clock'),
         h('div', null,
           h('p', null, h('strong', null, moving ? `Cambiar tu sesión del ${when(moving.date, moving.h)}. ` : `Recuperar una sesión de ${NF.monthName(state.month)}. `),
-            `Elige el nuevo día y hora. Se lo enviaremos a ${NF.trainer(moving ? moving.trainer : c.trainer).name} para que lo confirme.`),
+            `Elige el nuevo día y hora. Se lo enviaremos a ${T(moving ? moving.trainer : c.trainer).name} para que lo confirme.`),
           h('button.link-btn', { type: 'button', onclick: stopChange }, 'Cancelar')));
     } else {
       const reqs = NF.db().requests.filter(r => r.client === c.id && r.status !== 'withdrawn').sort((a, b) => b.created.localeCompare(a.created)).slice(0, 4);
@@ -120,18 +159,18 @@
       top = h('div.fixed-row', null,
         h('section.fixed', null,
           h('h3', null, 'Tu horario fijo'),
-          fixed.length ? h('ul.fixed__list', null, fixed.map(x => h('li', null, h('strong', null, `${NF.cap(DOWS[x.dow])} · ${NF.hourLabel(x.h)}`), h('span', null, x.group ? `Grupo con ${NF.trainer(x.trainer).name}` : `Con ${NF.trainer(x.trainer).name}`))))
+          fixed.length ? h('ul.fixed__list', null, fixed.map(x => h('li', null, h('strong', null, `${NF.cap(DOWS[x.dow])} · ${NF.hourLabel(x.h)}`), h('span', null, x.group ? `Grupo con ${T(x.trainer).name}` : `Con ${T(x.trainer).name}`))))
             : h('p.muted', null, 'Tu entrenador aún no ha fijado tu horario.'),
           h('p.fixed__note', null, '¿No puedes ir algún día? Toca esa sesión en el calendario y pide el cambio. Para cambiar tu horario fijo, habla con tu entrenador.')),
         h('section.fixed', null,
           h('h3', null, 'Tus solicitudes'),
           reqs.length ? h('ul.req-list', null, reqs.map(r => h('li', null,
-            h('span', null, h('strong', null, requestText(r)), r.status === 'rejected' && r.note ? h('small', null, r.note) : null),
+            h('span', null, h('strong', null, requestText(r)), r.status === 'rejected' && r.decisionNote ? h('small', null, r.decisionNote) : null),
             h('span.req-list__st', null, requestStatus(r),
-              r.status === 'pending' ? h('button.link-btn', { type: 'button', onclick: () => { NF.cancelRequest(r.id); toast('Solicitud anulada.'); renderAll(); } }, 'Anular') : null))))
+              r.status === 'pending' ? h('button.link-btn', { type: 'button', onclick: () => act(() => NF.cancelRequest(r.id), 'Solicitud anulada.') }, 'Anular') : null))))
             : h('p.muted', null, 'No has pedido ningún cambio.'),
-          u.left > 0 && state.month >= cur ? h('div.notice', null, icon('alert'), h('div', null,
-            h('p', null, `Te ${u.left > 1 ? 'quedan' : 'queda'} ${u.left} ${u.left > 1 ? 'sesiones' : 'sesión'} por recuperar en ${NF.monthName(state.month)}.`),
+          lost > 0 && state.month >= cur ? h('div.notice', null, icon('alert'), h('div', null,
+            h('p', null, `Te ${lost > 1 ? 'quedan' : 'queda'} ${lost} ${lost > 1 ? 'sesiones' : 'sesión'} por recuperar en ${NF.monthName(state.month)}. Recupérala${lost > 1 ? 's' : ''} antes de que acabe el mes: las sesiones no pasan al siguiente.`),
             h('button.link-btn', { type: 'button', onclick: () => startChange(null) }, 'Pedir recuperación'))) : null));
     }
 
@@ -141,7 +180,7 @@
       h('h2.cal-nav__title', { 'aria-live': 'polite' }, NF.monthLabel(state.month)),
       h('button.icon-btn', { type: 'button', 'aria-label': 'Mes siguiente', disabled: state.month === next, svg: window.UI.ICON.right, onclick: () => { state.month = next; state.day = null; renderReservar(); } }));
     const hint = h('p.cal-filter__note', null, changing
-      ? (c.plan === 'grupo' ? 'Grupos con plazas libres' : `Huecos libres de ${NF.trainer(state.trainer).name}`)
+      ? (c.plan === 'grupo' ? 'Grupos con plazas libres' : `Huecos libres de ${T(state.trainer).name}`)
       : 'Tus sesiones del mes');
     const first = NF.parse(state.month);
     const grid = h('div.cal-grid', { role: 'grid', 'aria-label': `Calendario de ${NF.monthLabel(state.month)}` });
@@ -209,9 +248,9 @@
     box.append(h('ul.day-sess', null, list.map(b => {
       const r = NF.requestFor(b.id);
       return h('li', null,
-        h('div', null, h('strong', null, `${NF.hourLabel(b.h)} – ${NF.hourLabel(b.h + 1)}`), h('span.muted', null, `${NF.PLANS[b.kind].name} con ${NF.trainer(b.trainer).name}`),
+        h('div', null, h('strong', null, `${NF.hourLabel(b.h)} – ${NF.hourLabel(b.h + 1)}`), h('span.muted', null, `${NF.PLANS[b.kind].name} con ${T(b.trainer).name}`),
           r ? h('small.day-sess__req', null, icon('clock'), `Cambio pedido al ${shortWhen(r.to.date, r.to.h)} · pendiente`) : null),
-        r ? h('button.link-btn', { type: 'button', onclick: () => { NF.cancelRequest(r.id); toast('Solicitud anulada.'); renderAll(); } }, 'Anular solicitud')
+        r ? h('button.link-btn', { type: 'button', onclick: () => act(() => NF.cancelRequest(r.id), 'Solicitud anulada.') }, 'Anular solicitud')
           : future(b) ? btn('Pedir cambio', { cls: 'btn--dark btn--sm', noIcon: true, onclick: () => startChange(b.id) }) : h('span.muted.small', null, NF.at(b.date, b.h).getTime() < Date.now() ? 'Hecha' : 'Es en menos de 24 h'));
     })));
     return box;
@@ -224,12 +263,12 @@
     const c = me();
     const list = NF.slots(c.id, state.day, state.trainer);
     box.append(h('h3.slots__title', null, NF.cap(NF.dayLabel(state.day))));
-    if (!list.length) { box.append(h('p.muted', null, c.plan === 'grupo' ? 'Este día no hay grupos.' : `${NF.trainer(state.trainer).name} no trabaja este día.`)); return box; }
+    if (!list.length) { box.append(h('p.muted', null, c.plan === 'grupo' ? 'Este día no hay grupos.' : `${T(state.trainer).name} no trabaja este día.`)); return box; }
     box.append(h('ul.slot-list', null, list.map(s => {
       let sub;
       if (s.mine) sub = 'Tu sesión';
-      else if (s.kind === 'grupo') sub = s.free > 0 ? `${NF.trainer(s.trainer).name} · ${s.free} de ${s.cap} plazas` : 'Grupo completo';
-      else sub = s.ok ? NF.trainer(s.trainer).name : s.away ? 'No disponible' : 'Ocupado';
+      else if (s.kind === 'grupo') sub = s.free > 0 ? `${T(s.trainer).name} · ${s.free} de ${s.cap} plazas` : 'Grupo completo';
+      else sub = s.ok ? T(s.trainer).name : s.away ? 'No disponible' : 'Ocupado';
       return h('li', null, h('button.slot' + (s.mine ? '.is-mine' : '') + (!s.ok && !s.mine ? '.is-off' : ''), {
         type: 'button', disabled: !s.ok, 'aria-label': `${NF.hourLabel(s.h)}, ${sub}`, onclick: () => requestModal(s)
       }, h('span.slot__h', null, NF.hourLabel(s.h)), h('span.slot__sub', null, sub)));
@@ -241,19 +280,19 @@
     const c = me();
     const moving = state.changing !== 'recover' ? bookingById(state.changing) : null;
     if (!moving && NF.usage(c.id, s.date.slice(0, 7)).left <= 0) { toast(`No te quedan sesiones por recuperar en ${NF.monthName(s.date.slice(0, 7))}.`, 'warn'); return; }
-    const who = NF.trainer(moving ? moving.trainer : s.trainer).name;
+    const who = T(moving ? moving.trainer : s.trainer).name;
     const note = h('textarea', { id: 'rq-note', rows: '2', maxlength: '140', placeholder: 'Opcional: el motivo, por si ayuda' });
     const m = modal({
       title: moving ? 'Pedir cambio de sesión' : 'Pedir recuperación',
       body: h('div.stack', null,
         h('dl.change', null,
           moving ? h('div', null, h('dt', null, 'Sesión actual'), h('dd', null, NF.cap(when(moving.date, moving.h)))) : null,
-          h('div', null, h('dt', null, moving ? 'Nueva' : 'Sesión'), h('dd', null, NF.cap(when(s.date, s.h)), ` · ${NF.trainer(s.trainer).name}`))),
+          h('div', null, h('dt', null, moving ? 'Nueva' : 'Sesión'), h('dd', null, NF.cap(when(s.date, s.h)), ` · ${T(s.trainer).name}`))),
         h('div.adm-form', null, h('label', { for: 'rq-note' }, `Mensaje para ${who}`), note),
         h('p.muted.small', null, `${who} recibirá la solicitud en su panel. Hasta que la acepte, tu sesión sigue como estaba.`)),
-      actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Volver'), btn('Enviar solicitud', { cls: 'btn--dark', noIcon: true, onclick: () => {
-        const res = NF.requestChange(c.id, moving ? moving.id : null, { date: s.date, h: s.h, trainer: s.trainer }, note.value.trim());
+      actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Volver'), btn('Enviar solicitud', { cls: 'btn--dark', noIcon: true, onclick: async () => {
         m.close();
+        const res = await NF.requestChange(c.id, moving ? moving.id : null, { date: s.date, h: s.h, trainer: s.trainer }, note.value.trim());
         if (res.error) { toast(res.error, 'warn'); renderReservar(); return; }
         toast(`Solicitud enviada a ${who}.`, 'ok');
         state.changing = null; state.day = s.date;
@@ -287,14 +326,14 @@
         h('section.pay-way', null,
           h('h3.pay-way__t', null, h('span', null, '1'), 'Bizum'),
           h('dl.bank', null,
-            row('Envía un Bizum a', NF.BANK.bizum, NF.BANK.bizum.replace(/\s/g, '')),
+            row('Envía un Bizum a', NF.BANK.bizum || 'Pendiente', NF.BANK.bizum ? NF.BANK.bizum.replace(/\s/g, '') : null),
             row('Importe', NF.money(u.price)),
             row('Concepto', concept, concept))),
         h('section.pay-way', null,
           h('h3.pay-way__t', null, h('span', null, '2'), 'Transferencia bancaria'),
           h('dl.bank', null,
-            row('Titular', NF.BANK.holder),
-            row('IBAN', NF.BANK.iban, NF.BANK.iban.replace(/\s/g, '')),
+            row('Titular', NF.BANK.holder || 'Pendiente'),
+            row('IBAN', NF.BANK.iban || 'Pendiente', NF.BANK.iban ? NF.BANK.iban.replace(/\s/g, '') : null),
             row('Importe', NF.money(u.price)),
             row('Concepto', concept, concept))),
         h('p.pay__note', null, 'Pon el concepto tal cual para que identifiquemos tu pago. Tus reservas quedan hechas y el pago aparece como pendiente hasta que lo comprobemos.'),
@@ -304,11 +343,11 @@
             [['bizum', 'Bizum'], ['transfer', 'Transferencia']].map(([v, t]) => [
               h('input', { type: 'radio', name: 'how', id: 'how-' + v, value: v, checked: v === how, onchange: () => { how = v; } }),
               h('label', { for: 'how-' + v }, t)]))),
-        h('p.pay__proto', null, h('span.tag-proto', null, 'Prototipo'), ' El IBAN y el Bizum son de ejemplo: el dueño pondrá los suyos.'),
+        !NF.BANK.bizum && !NF.BANK.iban ? h('p.pay__note', null, 'Los datos de pago aún no están configurados. Pregunta en el estudio cómo pagar este mes.') : null,
         h('div.pay-actions', null,
-          btn('Ya he hecho el pago', { cls: 'btn--dark', noIcon: true, onclick: () => {
-            NF.pay(c.id, month, how); result = how;
-            toast('Gracias. Lo confirmaremos en cuanto lo recibamos.', 'ok'); m.close();
+          btn('Ya he hecho el pago', { cls: 'btn--dark', noIcon: true, onclick: async () => {
+            m.close();
+            if (await act(() => NF.pay(c.id, month, how), 'Gracias. Lo confirmaremos en cuanto lo recibamos.')) result = how;
           } })));
       const m = modal({ title: 'Pago del bono', body, onClose: () => resolve(result) });
     });
@@ -329,13 +368,13 @@
         h('div.sess__date', null, h('span', null, NF.DAYS[NF.parse(b.date).getDay()].slice(0, 3)), h('strong', null, NF.parse(b.date).getDate()), h('span', null, NF.MONTHS[NF.parse(b.date).getMonth()].slice(0, 3))),
         h('div.sess__main', null,
           h('strong', null, `${NF.hourLabel(b.h)} – ${NF.hourLabel(b.h + 1)}`),
-          h('span.muted', null, `${NF.PLANS[b.kind].name} con ${NF.trainer(b.trainer).name}${partner}`),
+          h('span.muted', null, `${NF.PLANS[b.kind].name} con ${T(b.trainer).name}${partner}`),
           info.late ? h('small.sess__warn', null, icon('alert'), 'Faltan menos de 24 h: si cancelas, la sesión se descuenta') : null),
         (() => {
           const r = NF.requestFor(b.id);
           return h('div.sess__act', null,
             r ? h('small.day-sess__req', null, icon('clock'), `Cambio pedido al ${shortWhen(r.to.date, r.to.h)}`) : null,
-            r ? h('button.link-btn', { type: 'button', onclick: () => { NF.cancelRequest(r.id); toast('Solicitud anulada.'); renderAll(); } }, 'Anular solicitud')
+            r ? h('button.link-btn', { type: 'button', onclick: () => act(() => NF.cancelRequest(r.id), 'Solicitud anulada.') }, 'Anular solicitud')
               : future(b) ? h('button.link-btn', { type: 'button', onclick: () => startChange(b.id) }, 'Pedir cambio') : null,
             r ? null : h('button.link-btn.link-btn--quiet', { type: 'button', onclick: () => cancelFlow(b) }, 'No podré ir'));
         })());
@@ -343,7 +382,7 @@
     const pastRow = b => {
       const done = NF.at(b.date, b.h).getTime() <= now;
       const st = b.status === 'cancelled' ? status('off', 'Cancelada') : b.status === 'late' ? status('late', 'Cancelada tarde · descontada') : done ? status('paid', 'Hecha') : status('pending', 'Próxima');
-      return h('tr', null, h('td', null, NF.cap(NF.dayLabel(b.date))), h('td', null, NF.hourLabel(b.h)), h('td', null, NF.trainer(b.trainer).name), h('td', null, st));
+      return h('tr', null, h('td', null, NF.cap(NF.dayLabel(b.date))), h('td', null, NF.hourLabel(b.h)), h('td', null, T(b.trainer).name), h('td', null, st));
     };
     panel.replaceChildren(
       h('div.panel__head', null, h('h2.display.h-sm', null, 'Próximas ', h('span.thin', null, 'sesiones'))),
@@ -361,12 +400,10 @@
       info.late ? 'Cancelar con menos de 24 h' : 'Cancelar sesión',
       info.late
         ? `La sesión del ${when} empieza en menos de 24 horas. Si la cancelas, se descuenta de tu bono igualmente.`
-        : `Vas a cancelar la sesión del ${when}. La sesión vuelve a tu bono y puedes pedir recuperarla otro día.`,
+        : `Vas a cancelar la sesión del ${when}. No se descuenta y puedes pedir recuperarla otro día de este mismo mes.`,
       info.late ? 'Cancelar y perder la sesión' : 'Cancelar sesión', { danger: info.late, cancelText: 'Mantener' });
     if (!ok) return;
-    NF.cancel(b.id);
-    toast(info.late ? 'Sesión cancelada. Se ha descontado del bono.' : 'Sesión cancelada. La tienes de nuevo en tu bono.', 'ok');
-    renderAll();
+    act(() => NF.cancel(b.id), info.late ? 'Sesión cancelada. Se ha descontado del bono.' : 'Sesión cancelada. Puedes recuperarla antes de que acabe el mes.');
   }
 
   /* ---------------- Pagos ---------------- */
@@ -388,7 +425,7 @@
       h('td', null, NF.money(p.amount)),
       h('td', null, NF.METHODS[p.method] || '—'),
       h('td', null, p.status === 'paid' ? status('paid', 'Pagado') : status('pending', 'Pendiente')),
-      h('td', null, p.status === 'paid' ? h('button.link-btn', { type: 'button', onclick: () => toast('En la versión real, el recibo se descarga en PDF.') }, 'Recibo') : '—'));
+      h('td', null, p.status === 'paid' && NF.receiptFor(p.id) ? h('button.link-btn', { type: 'button', onclick: () => receiptWindow(NF.receiptFor(p.id)) }, 'Justificante') : '—'));
     panel.replaceChildren(
       h('div.panel__head', null, h('h2.display.h-sm', null, 'Tus ', h('span.thin', null, 'pagos'))),
       h('div.bills', null, cards),
@@ -399,24 +436,36 @@
     );
   }
 
+  // Justificante de pago imprimible (no es una factura)
+  function receiptWindow(rc) {
+    const w = window.open('', '_blank');
+    if (!w) { toast('Permite las ventanas emergentes para ver el justificante.', 'warn'); return; }
+    const esc = v => String(v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const row = (k, v) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`;
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Justificante ${esc(rc.number)}</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 20px;color:#161d28}h1{font-size:22px;margin:0}.n{color:#5a6472;margin:4px 0 0}table{width:100%;border-collapse:collapse;margin:24px 0}td{padding:10px 0;border-bottom:1px solid #dfe2e6}td:last-child{text-align:right;font-weight:600}.note{font-size:13px;color:#5a6472}button{margin-top:12px;padding:10px 16px;font:inherit;border-radius:999px;border:1px solid #161d28;background:#161d28;color:#fff;cursor:pointer}@media print{button{display:none}}</style></head><body>
+<h1>Justificante de pago</h1><p class="n">Nº ${esc(rc.number)} · Nordfit · C. San Nazario 1, Madrid</p>
+<table>${row('Cliente', rc.clientName)}${row('Concepto', `Bono ${rc.planName} · ${NF.cap(NF.monthLabel(rc.month))}`)}${row('Forma de pago', NF.METHODS[rc.method] || '—')}${row('Fecha de pago', NF.parse(rc.paidAt).toLocaleDateString('es-ES'))}${row('Importe', NF.money(rc.amount))}</table>
+<p class="note">Justificante de pago. No es una factura.</p><button type="button" onclick="print()">Imprimir o guardar en PDF</button></body></html>`);
+    w.document.close();
+  }
+
   /* ---------------- Mis datos ---------------- */
   function renderDatos() {
     const panel = $('[data-panel="datos"]');
     const c = me();
     const field = (id, label, attrs) => h('div.field.field--half', null, h('label', { for: id }, label), h('input', Object.assign({ id }, attrs)), h('span.field__err', null, 'Revisa este campo.'));
     const form = h('form.form', { novalidate: true },
-      field('d-name', 'Nombre', { name: 'name', value: c.name, required: true, autocomplete: 'name' }),
+      field('d-name', 'Nombre', { name: 'name', value: c.name, readonly: true }),
       field('d-phone', 'Teléfono', { name: 'phone', value: c.phone, required: true, type: 'tel', pattern: '[0-9 +]{9,}', autocomplete: 'tel' }),
       field('d-email', 'Email (para entrar)', { name: 'email', value: c.email, type: 'email', readonly: true }),
       btn('Guardar cambios', { cls: 'btn--dark', type: 'submit' }));
-    form.addEventListener('submit', e => {
+    form.addEventListener('submit', async e => {
       e.preventDefault();
       let ok = true;
       form.querySelectorAll('[required]').forEach(i => { const v = i.value.trim() !== '' && i.checkValidity(); i.closest('.field').classList.toggle('is-error', !v); if (!v) ok = false; });
       if (!ok) return;
-      NF.updateProfile(c.id, { name: form.name.value.trim(), phone: form.phone.value.trim() });
-      toast('Datos guardados.', 'ok');
-      renderHead();
+      act(() => NF.updateProfile(c.id, { phone: form.phone.value.trim() }), 'Teléfono guardado.');
     });
     panel.replaceChildren(
       h('div.panel__head', null, h('h2.display.h-sm', null, 'Mis ', h('span.thin', null, 'datos'))),
@@ -425,11 +474,8 @@
         h('aside.datos__plan', null,
           h('h3', null, 'Tu plan'),
           h('p', null, h('strong', null, plan().name), ` · ${plan().sessions} sesiones al mes · ${NF.money(plan().price)}`),
-          h('p.muted', null, '¿Quieres cambiar de plan, de entrenador o pausar un mes? Escríbenos y lo ajustamos.'),
-          h('a.link-btn', { href: 'https://wa.me/34687386917', target: '_blank', rel: 'noopener' }, icon('wa'), 'Escribir por WhatsApp'),
-          h('div.proto-box', null, h('span.tag-proto', null, 'Prototipo'),
-            h('p', null, 'Los datos de prueba se guardan solo en este navegador.'),
-            h('button.link-btn', { type: 'button', onclick: async () => { if (await confirm('Restablecer datos', 'Se borran tus reservas y pagos de prueba y se vuelve al estado inicial.', 'Restablecer')) { NF.reset(); window.location.href = 'acceso.html'; } } }, 'Restablecer datos de prueba'))))
+          h('p.muted', null, '¿Quieres cambiar de plan, de entrenador, tu nombre o tu email? Escríbenos y lo ajustamos.'),
+          h('a.link-btn', { href: 'https://wa.me/34687386917', target: '_blank', rel: 'noopener' }, icon('wa'), 'Escribir por WhatsApp')))
     );
   }
 
@@ -441,7 +487,11 @@
     renderMobileBar();
   }
 
-  window.addEventListener('nf:data', () => { if (!document.querySelector('dialog[open]')) renderAll(); });
+  // Al volver a la pestaña se recargan los datos (el entrenador puede haber aceptado un cambio)
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || document.querySelector('dialog[open]')) return;
+    try { await NF.reload(); renderAll(); } catch (e) { /* sin conexión */ }
+  });
 
   renderHead();
   const start = (location.hash || '').slice(1);

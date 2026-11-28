@@ -15,7 +15,8 @@
   /* ---------------- Sesión del área de clientes ----------------
      Con sesión iniciada, "Reserva tus clases" pasa a ser el acceso a Mi cuenta */
   try {
-    const ses = JSON.parse(localStorage.getItem('nf-session') || 'null');
+    // La marca la guarda store.js al entrar y la borra al salir (la sesión real la lleva Supabase)
+    const ses = JSON.parse(localStorage.getItem('nf-who') || 'null');
     if (ses && ses.role === 'client') {
       html.classList.add('is-in');
       document.querySelectorAll('[data-account] .account-chip').forEach(a => {
