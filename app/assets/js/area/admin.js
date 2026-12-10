@@ -492,6 +492,18 @@
     return { el, render, value: () => rows.map(r => Object.assign({}, r)) };
   }
 
+  // Borrar un cliente: se explica qué desaparece con él y se pide confirmación
+  async function deleteFlow(c) {
+    const sessions = NF.bookingsOf(c.id).length;
+    const paid = NF.db().payments.filter(p => p.client === c.id && p.status === 'paid');
+    const lines = [`Se borra a ${c.name} del sistema para siempre, con su horario fijo, ${sessions} ${sessions === 1 ? 'sesión' : 'sesiones'} y su cuenta de acceso.`];
+    if (paid.length) lines.push(`Tiene ${paid.length} ${paid.length === 1 ? 'pago cobrado' : 'pagos cobrados'} (${NF.money(paid.reduce((t, p) => t + p.amount, 0))}) que se borrarán con sus justificantes. Si solo se va del estudio, es mejor desmarcar «Cliente activo» en su ficha: así se conserva su historial.`);
+    else lines.push('Si solo se va del estudio, es mejor desmarcar «Cliente activo» en su ficha para conservar su historial.');
+    lines.push('No se puede deshacer.');
+    if (!(await confirm('Borrar cliente', lines.join(' '), 'Borrar cliente', { danger: true, cancelText: 'Mantener' }))) return;
+    run(() => NF.deleteClient(c.id), `${c.name} ha sido borrado.`);
+  }
+
   function clientModal(c) {
     const isNew = !c;
     c = c || { name: '', email: '', phone: '', plan: 'personal', trainer: (NF.TRAINERS[0] || {}).id, partner: null, method: 'transfer', active: true, notes: '' };
@@ -536,7 +548,8 @@
     }
     const m = modal({
       title: isNew ? 'Nuevo cliente' : c.name, wide: true,
-      body: h('div.stack', null, isNew ? h('p.muted', null, 'Después de la valoración inicial, da de alta al cliente con su plan y su horario fijo. Entrará en su área con este email.') : null, f, history),
+      body: h('div.stack', null, isNew ? h('p.muted', null, 'Después de la valoración inicial, da de alta al cliente con su plan y su horario fijo. Entrará en su área con este email.') : null, f, history,
+        isNew || !isOwner() ? null : h('div.client-danger', null, h('button.link-btn.link-btn--danger', { type: 'button', onclick: () => { m.close(); deleteFlow(c); } }, 'Borrar cliente'))),
       actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn(isNew ? 'Crear cliente' : 'Guardar', { noIcon: true, onclick: () => f.requestSubmit() })]
     });
     let saving = false;

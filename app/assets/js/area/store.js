@@ -341,6 +341,8 @@ window.NF = (() => {
     const created = await save(() => q(sb.from('clients').insert(row).select('id').single()));
     return client(created.id);
   }
+  // Borra al cliente y todo lo suyo (sesiones, pagos, justificantes y su cuenta de acceso)
+  const deleteClient = clientId => save(() => rpc('delete_client', { p_client: clientId }));
   const setSchedule = (clientId, schedule) => save(() => rpc('set_client_schedule', {
     p_client: clientId,
     p_slots: schedule.map(x => ({ weekday: toIsoDow(x.dow), start_hour: x.h, trainer_id: x.trainer, group_id: x.group || null }))
@@ -413,7 +415,7 @@ window.NF = (() => {
     client, trainer, closure, isOpen, absences, absencesOn, isAbsent, payment, bookingsOf, usage, groupTaken, trainerBusy, counts,
     requestFor, requestsFor, lastReminder, affectedBy, affectedByAbsence, cancelInfo, receiptFor, slots, slotsReady, loadSlots,
     requestChange, cancelRequest, cancel, pay, updateProfile,
-    setPayment, addPayment, ensureMonth, ensureMonths, remind, saveClient, setSchedule,
+    setPayment, addPayment, ensureMonth, ensureMonths, remind, saveClient, deleteClient, setSchedule,
     adminCancel, adminBook, decideRequest, toggleClosure, addAbsence, removeAbsence, saveGroup, removeGroup
   });
 })();
