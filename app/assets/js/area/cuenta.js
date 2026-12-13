@@ -248,7 +248,7 @@
     box.append(h('ul.day-sess', null, list.map(b => {
       const r = NF.requestFor(b.id);
       return h('li', null,
-        h('div', null, h('strong', null, `${NF.hourLabel(b.h)} – ${NF.hourLabel(b.h + 1)}`), h('span.muted', null, `${NF.PLANS[b.kind].name} con ${T(b.trainer).name}`),
+        h('div', null, h('strong', null, `${NF.hourLabel(b.h)} – ${NF.hourLabel(b.h + NF.SESSION_HOURS)}`), h('span.muted', null, `${NF.PLANS[b.kind].name} con ${T(b.trainer).name}`),
           r ? h('small.day-sess__req', null, icon('clock'), `Cambio pedido al ${shortWhen(r.to.date, r.to.h)} · pendiente`) : null),
         r ? h('button.link-btn', { type: 'button', onclick: () => act(() => NF.cancelRequest(r.id), 'Solicitud anulada.') }, 'Anular solicitud')
           : future(b) ? btn('Pedir cambio', { cls: 'btn--dark btn--sm', noIcon: true, onclick: () => startChange(b.id) }) : h('span.muted.small', null, NF.at(b.date, b.h).getTime() < Date.now() ? 'Hecha' : 'Es en menos de 24 h'));
@@ -367,7 +367,7 @@
       return h('li.sess', null,
         h('div.sess__date', null, h('span', null, NF.DAYS[NF.parse(b.date).getDay()].slice(0, 3)), h('strong', null, NF.parse(b.date).getDate()), h('span', null, NF.MONTHS[NF.parse(b.date).getMonth()].slice(0, 3))),
         h('div.sess__main', null,
-          h('strong', null, `${NF.hourLabel(b.h)} – ${NF.hourLabel(b.h + 1)}`),
+          h('strong', null, `${NF.hourLabel(b.h)} – ${NF.hourLabel(b.h + NF.SESSION_HOURS)}`),
           h('span.muted', null, `${NF.PLANS[b.kind].name} con ${T(b.trainer).name}${partner}`),
           info.late ? h('small.sess__warn', null, icon('alert'), 'Faltan menos de 24 h: si cancelas, la sesión se descuenta') : null),
         (() => {

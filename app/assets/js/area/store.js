@@ -21,7 +21,8 @@ window.NF = (() => {
   const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d || 1); };
   const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
   const addMonths = (s, n) => { const d = parse(s); d.setMonth(d.getMonth() + n); return ym(d); };
-  const at = (date, h) => { const d = parse(date); d.setHours(h, 0, 0, 0); return d; };
+  // Las horas pueden ser en punto o y media: 9 = 9:00, 9.5 = 9:30
+  const at = (date, h) => { const d = parse(date); d.setHours(Math.floor(h), Math.round((h % 1) * 60), 0, 0); return d; };
   const today = () => ymd(new Date());
   const thisMonth = () => ym(new Date());
   const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -30,7 +31,11 @@ window.NF = (() => {
   const monthLabel = m => `${monthName(m)} ${parse(m).getFullYear()}`;
   const dayLabel = s => { const d = parse(s); return `${DAYS[d.getDay()]} ${d.getDate()} de ${MONTHS[d.getMonth()]}`; };
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-  const hourLabel = h => `${pad(h)}:00`;
+  const hourLabel = h => `${pad(Math.floor(h))}:${pad(Math.round((h % 1) * 60))}`;
+  // Horas de inicio posibles entre dos horas, cada media hora (ambas incluidas)
+  const halfSteps = (from, to) => { const out = []; for (let x = from; x <= to + 1e-9; x += 0.5) out.push(x); return out; };
+  // Clave para ordenar por fecha y hora (las medias horas no ordenan bien como texto)
+  const tkey = (date, h) => date + pad(Math.round(h * 2));
   const money = n => `${Number(n).toLocaleString('es-ES')} €`;
   const initials = n => n.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const toJsDow = iso => iso % 7;
@@ -63,7 +68,7 @@ window.NF = (() => {
   }
 
   /* ---------------- Estado ---------------- */
-  const api = { TRAINERS: [], PLANS: {}, STUDIO: {}, SHIFTS: {}, BANK: {}, CANCEL_HOURS: 24, MIN_CHANGE_HOURS: 24 };
+  const api = { TRAINERS: [], PLANS: {}, STUDIO: {}, SHIFTS: {}, BANK: {}, CANCEL_HOURS: 24, MIN_CHANGE_HOURS: 24, SESSION_HOURS: 1 };
   let me = null;      // quién ha entrado
   let mem = null;     // copia en memoria de lo que puede ver
   let staffById = {};
@@ -108,6 +113,7 @@ window.NF = (() => {
     api.BANK = { holder: settings?.bank_holder || '', iban: settings?.iban || '', bizum: settings?.bizum_phone || '' };
     api.CANCEL_HOURS = settings?.cancel_hours ?? 24;
     api.MIN_CHANGE_HOURS = settings?.min_change_hours ?? 24;
+    api.SESSION_HOURS = (settings?.session_minutes ?? 60) / 60;
 
     const schedBy = {};
     sched.forEach(s => (schedBy[s.client_id] = schedBy[s.client_id] || []).push({
@@ -231,11 +237,13 @@ window.NF = (() => {
   const isOpen = date => !!api.STUDIO[parse(date).getDay()] && !closure(date);
   const absences = () => mem.absences;
   const absencesOn = (date, tid) => mem.absences.filter(b => b.date === date && (!tid || b.trainer === tid));
-  const isAbsent = (tid, date, h) => absencesOn(date, tid).some(b => b.allDay || (h >= b.from && h < b.to));
+  const overlaps = (a, b) => Math.abs(a - b) < api.SESSION_HOURS;
+  const inAbsence = (b, h) => b.allDay || (h < b.to && h + api.SESSION_HOURS > b.from);
+  const isAbsent = (tid, date, h) => absencesOn(date, tid).some(b => inAbsence(b, h));
   const counts = b => b.status === 'ok' || b.status === 'late';
   const payment = (clientId, month) => mem.payments.find(p => p.client === clientId && p.month === month) || null;
   const bookingsOf = clientId => mem.bookings.filter(b => b.clients.includes(clientId))
-    .sort((a, b) => (a.date + pad(a.h)).localeCompare(b.date + pad(b.h)));
+    .sort((a, b) => tkey(a.date, a.h).localeCompare(tkey(b.date, b.h)));
   function usage(clientId, month) {
     const c = client(clientId);
     const p = payment(clientId, month);
@@ -247,11 +255,12 @@ window.NF = (() => {
     };
   }
   const pendingTo = (date, h, exceptId) => mem.requests.filter(r => r.status === 'pending' && r.id !== exceptId && r.to.date === date && r.to.h === h);
+  // Ocupado si ya tiene a esa hora algo que se solape (grupo, sesión o cambio pendiente)
   function trainerBusy(tid, date, h, exceptReq) {
     const dow = parse(date).getDay();
-    if (mem.groups.some(g => g.dow === dow && g.h === h && g.trainer === tid)) return true;
-    if (pendingTo(date, h, exceptReq).some(r => r.to.trainer === tid && !r.to.group)) return true;
-    return mem.bookings.some(b => b.trainer === tid && b.date === date && b.h === h && !b.group && b.status === 'ok');
+    if (mem.groups.some(g => g.dow === dow && g.trainer === tid && overlaps(g.h, h))) return true;
+    if (mem.requests.some(r => r.status === 'pending' && r.id !== exceptReq && r.to.date === date && r.to.trainer === tid && !r.to.group && overlaps(r.to.h, h))) return true;
+    return mem.bookings.some(b => b.trainer === tid && b.date === date && !b.group && b.status === 'ok' && overlaps(b.h, h));
   }
   const groupTaken = (date, h, exceptReq) =>
     mem.bookings.filter(b => b.group && b.date === date && b.h === h && b.status === 'ok').length
@@ -259,7 +268,7 @@ window.NF = (() => {
   const requestFor = bookingId => mem.requests.find(r => r.status === 'pending' && r.booking &&
     (r.booking === bookingId || (mem.bookings.find(b => b.id === bookingId) || { ids: [] }).ids.includes(r.booking))) || null;
   const requestsFor = trainerId => mem.requests.filter(r => r.status === 'pending' && (!trainerId || r.approver === trainerId))
-    .sort((a, b) => (a.to.date + pad(a.to.h)).localeCompare(b.to.date + pad(b.to.h)));
+    .sort((a, b) => tkey(a.to.date, a.to.h).localeCompare(tkey(b.to.date, b.to.h)));
   const lastReminder = (clientId, month) => {
     const r = mem.reminders.filter(x => x.client === clientId && x.month === month).sort((a, b) => a.at.localeCompare(b.at));
     return r.length ? r[r.length - 1].at : null;
@@ -287,7 +296,7 @@ window.NF = (() => {
   }
   const slots = (clientId, date, trainerId) => (slotCache[slotKey(date.slice(0, 7), trainerId)] || []).filter(x => x.date === date);
   const affectedBy = date => mem.bookings.filter(b => b.date === date && b.status === 'ok');
-  const affectedByAbsence = f => mem.bookings.filter(b => b.date === f.date && b.trainer === f.trainer && b.status === 'ok' && (f.allDay || (b.h >= f.from && b.h < f.to)));
+  const affectedByAbsence = f => mem.bookings.filter(b => b.date === f.date && b.trainer === f.trainer && b.status === 'ok' && inAbsence(f, b.h));
 
   /* ---------------- Cambios (asíncronos) ----------------
      Cada cambio se guarda y después se recarga todo: así la pantalla siempre
@@ -411,7 +420,7 @@ window.NF = (() => {
 
   return Object.assign(api, {
     sb, METHODS, init, reload, db, session,
-    ymd, ym, parse, addDays, addMonths, at, today, thisMonth, monthName, monthLabel, dayLabel, hourLabel, cap, money, initials, DAYS, MONTHS,
+    ymd, ym, parse, addDays, addMonths, at, today, thisMonth, monthName, monthLabel, dayLabel, hourLabel, halfSteps, overlaps, cap, money, initials, DAYS, MONTHS,
     client, trainer, closure, isOpen, absences, absencesOn, isAbsent, payment, bookingsOf, usage, groupTaken, trainerBusy, counts,
     requestFor, requestsFor, lastReminder, affectedBy, affectedByAbsence, cancelInfo, receiptFor, slots, slotsReady, loadSlots,
     requestChange, cancelRequest, cancel, pay, updateProfile,

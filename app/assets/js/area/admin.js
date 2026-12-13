@@ -331,7 +331,7 @@
       h('div.tiles', null,
         tile(day === today ? 'Sesiones hoy' : 'Próximo día con sesiones', String(grouped.length), day === today ? '' : NF.cap(NF.dayLabel(day))),
         tile('Sesiones esta semana', String(weekN), 'Contigo como entrenador'),
-        tile('Próximo bloqueo', next.length ? NF.cap(NF.dayLabel(next[0].date)) : '—', next.length ? (next[0].allDay ? 'Todo el día' : `${next[0].from}–${next[0].to} h`) : 'No tienes bloqueos', '.tile--text')),
+        tile('Próximo bloqueo', next.length ? NF.cap(NF.dayLabel(next[0].date)) : '—', next.length ? (next[0].allDay ? 'Todo el día' : `${NF.hourLabel(next[0].from)}–${NF.hourLabel(next[0].to)}`) : 'No tienes bloqueos', '.tile--text')),
       h('div.adm-cols', null,
         h('section.card', null,
           h('h2.card__title', null, day === today ? 'Hoy' : NF.cap(NF.dayLabel(day))),
@@ -369,22 +369,25 @@
       const tr = h('tr', null, h('th', { scope: 'row' }, NF.hourLabel(hr)));
       days.forEach(d => {
         const dow = NF.parse(d).getDay();
-        const open = NF.STUDIO[dow] && hr >= NF.STUDIO[dow][0] && hr <= NF.STUDIO[dow][1] && !NF.closure(d);
-        const awayHere = open ? NF.TRAINERS.filter(t => (state.trainer === 'all' || t.id === state.trainer) && NF.isAbsent(t.id, d, hr)) : [];
+        // Fila de las 9 = sesiones de 9:00 y 9:30
+        const starts = NF.STUDIO[dow] ? [hr, hr + 0.5].filter(x => x >= NF.STUDIO[dow][0] && x <= NF.STUDIO[dow][1]) : [];
+        const open = starts.length > 0 && !NF.closure(d);
+        const awayHere = open ? NF.TRAINERS.filter(t => (state.trainer === 'all' || t.id === state.trainer) && starts.every(x => NF.isAbsent(t.id, d, x))) : [];
         const allAway = state.trainer !== 'all' && awayHere.length > 0;
         const td = h('td', { class: !open ? 'is-off' : allAway ? 'is-away' : '' });
         if (open) {
           awayHere.forEach(t => td.append(h('span.ev-away', null, `${t.name} · no disponible`)));
-          const list = NF.db().bookings.filter(b => b.date === d && b.h === hr && NF.counts(b) && (state.trainer === 'all' || b.trainer === state.trainer));
+          const list = NF.db().bookings.filter(b => b.date === d && Math.floor(b.h) === hr && NF.counts(b) && (state.trainer === 'all' || b.trainer === state.trainer));
           const groups = groupSlots(list);
           // Grupos fijos aún vacíos también se muestran
-          NF.db().groups.filter(g => g.dow === dow && g.h === hr && (state.trainer === 'all' || g.trainer === state.trainer) && !groups.some(x => x.kind === 'grupo' && x.trainer === g.trainer))
-            .forEach(g => groups.push({ h: hr, date: d, trainer: g.trainer, kind: 'grupo', items: [], label: 'Grupo (0)' }));
+          NF.db().groups.filter(g => g.dow === dow && Math.floor(g.h) === hr && (state.trainer === 'all' || g.trainer === state.trainer) && !groups.some(x => x.kind === 'grupo' && x.trainer === g.trainer && x.h === g.h))
+            .forEach(g => groups.push({ h: g.h, date: d, trainer: g.trainer, kind: 'grupo', items: [], label: 'Grupo (0)' }));
+          groups.sort((a, b) => a.h - b.h);
           groups.forEach(g => td.append(h('button.ev.ev--' + g.kind + (T(g.trainer).slug ? '.ev--' + T(g.trainer).slug : ''), { type: 'button', onclick: () => eventModal(g) },
-            h('span.ev__who', null, g.kind === 'grupo' ? `Grupo ${g.items.length}/${(NF.db().groups.find(x => x.dow === dow && x.h === hr && x.trainer === g.trainer) || { cap: '?' }).cap}` : g.items.flatMap(clientNames).map(short).join(' y ')),
-            h('span.ev__tr', null, T(g.trainer).name))));
-          const freeTrainers = NF.TRAINERS.filter(t => (state.trainer === 'all' || t.id === state.trainer) && NF.SHIFTS[t.id][dow] && hr >= NF.SHIFTS[t.id][dow][0] && hr <= NF.SHIFTS[t.id][dow][1] && !NF.trainerBusy(t.id, d, hr) && !NF.isAbsent(t.id, d, hr));
-          if (isOwner() && freeTrainers.length) td.append(h('button.ev-add', { type: 'button', 'aria-label': `Añadir sesión el ${NF.dayLabel(d)} a las ${NF.hourLabel(hr)}`, onclick: () => addModal(d, hr, freeTrainers), svg: ICON.plus }));
+            h('span.ev__who', null, g.kind === 'grupo' ? `Grupo ${g.items.length}/${(NF.db().groups.find(x => x.dow === dow && x.h === g.h && x.trainer === g.trainer) || { cap: '?' }).cap}` : g.items.flatMap(clientNames).map(short).join(' y ')),
+            h('span.ev__tr', null, (g.h % 1 ? NF.hourLabel(g.h) + ' · ' : '') + T(g.trainer).name))));
+          const canAdd = starts.some(x => freeAt(d, x).length);
+          if (isOwner() && canAdd) td.append(h('button.ev-add', { type: 'button', 'aria-label': `Añadir sesión el ${NF.dayLabel(d)} a las ${NF.hourLabel(hr)} o ${NF.hourLabel(hr + 0.5)}`, onclick: () => addModal(d, starts), svg: ICON.plus }));
         }
         tr.append(td);
       });
@@ -410,25 +413,47 @@
           } }, 'Cancelar ' + clientNames(b).map(first).join(' y '))))) : null)
     });
   }
-  function addModal(date, hr, trainers) {
-    const clients = NF.db().clients.filter(c => c.active && c.plan !== 'grupo').sort((a, b) => a.name.localeCompare(b.name));
+  // Entrenadores libres para empezar una sesión a esa hora (en su turno, sin ausencia ni choques)
+  function freeAt(date, x) {
     const dow = NF.parse(date).getDay();
-    const grp = NF.db().groups.find(g => g.dow === dow && g.h === hr && trainers.some(t => t.id === g.trainer)) || NF.db().groups.find(g => g.dow === dow && g.h === hr);
-    const opts = (grp ? NF.db().clients.filter(c => c.active && c.plan === 'grupo') : clients).sort((a, b) => a.name.localeCompare(b.name));
-    if (!opts.length) { toast(grp ? 'No hay clientes de grupo activos.' : 'No hay clientes activos.', 'warn'); return; }
-    const sel = h('select', { id: 'add-c' }, opts.map(c => h('option', { value: c.id }, c.name)));
-    const tsel = h('select', { id: 'add-t' }, trainers.map(t => h('option', { value: t.id }, t.name)));
+    return NF.TRAINERS.filter(t => (state.trainer === 'all' || t.id === state.trainer) && NF.SHIFTS[t.id][dow]
+      && x >= NF.SHIFTS[t.id][dow][0] && x <= NF.SHIFTS[t.id][dow][1] && !NF.trainerBusy(t.id, date, x) && !NF.isAbsent(t.id, date, x));
+  }
+  // Reservar a mano: se elige la hora (en punto o y media), el cliente y el entrenador
+  function addModal(date, starts) {
+    const dow = NF.parse(date).getDay();
+    const times = starts.filter(x => freeAt(date, x).length || NF.db().groups.some(g => g.dow === dow && g.h === x));
+    const f = { h: times[0] };
+    const tm = h('select', { id: 'add-h' }, times.map(x => h('option', { value: x }, NF.hourLabel(x))));
+    const sel = h('select', { id: 'add-c' });
+    const tsel = h('select', { id: 'add-t' });
+    const who = h('label', { for: 'add-c' });
+    const trainerWrap = h('div', null, h('label', { for: 'add-t' }, 'Entrenador'), tsel);
+    const groupAt = x => NF.db().groups.find(g => g.dow === dow && g.h === x);
+    const fill = () => {
+      const grp = groupAt(f.h);
+      const opts = NF.db().clients.filter(c => c.active && (grp ? c.plan === 'grupo' : c.plan !== 'grupo')).sort((a, b) => a.name.localeCompare(b.name));
+      sel.replaceChildren(...opts.map(c => h('option', { value: c.id }, c.name)));
+      tsel.replaceChildren(...freeAt(date, f.h).map(t => h('option', { value: t.id }, t.name)));
+      who.textContent = grp ? 'Cliente (grupo)' : 'Cliente';
+      trainerWrap.hidden = !!grp;
+    };
+    tm.addEventListener('change', () => { f.h = +tm.value; fill(); });
+    fill();
     const m = modal({
-      title: `Reservar · ${NF.dayLabel(date)} ${NF.hourLabel(hr)}`,
-      body: h('div.adm-form', null, h('label', { for: 'add-c' }, grp ? 'Cliente (grupo)' : 'Cliente'), sel, grp ? null : [h('label', { for: 'add-t' }, 'Entrenador'), tsel],
+      title: `Reservar · ${NF.dayLabel(date)}`,
+      body: h('div.adm-form', null, h('label', { for: 'add-h' }, 'Hora'), tm, who, sel, trainerWrap,
         h('p.muted.small', null, 'La sesión se descuenta del bono del cliente. Para parejas se reserva para los dos.')),
       actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn('Reservar', { noIcon: true, onclick: async () => {
+        const grp = groupAt(f.h);
+        if (!sel.value) { toast(grp ? 'No hay clientes de grupo activos.' : 'No hay clientes activos.', 'warn'); return; }
+        if (!grp && !tsel.value) { toast('No hay ningún entrenador libre a esa hora.', 'warn'); return; }
         const c = NF.client(sel.value);
         const u = NF.usage(c.id, date.slice(0, 7));
         const trainerId = grp ? grp.trainer : tsel.value;
         m.close();
         if (u.left <= 0 && !(await confirm('Bono completo', `${first(c.name)} ya ha usado sus ${u.total} sesiones del mes. ¿Reservar igualmente?`, 'Reservar igualmente'))) return;
-        run(() => NF.adminBook(c.id, date, hr, trainerId), 'Sesión reservada.');
+        run(() => NF.adminBook(c.id, date, f.h, trainerId), 'Sesión reservada.');
       } })]
     });
   }
@@ -465,7 +490,7 @@
   function scheduleEditor(initial, getPlan, getTrainer) {
     let rows = (initial || []).map(x => Object.assign({}, x));
     const el = h('div.sched-edit');
-    const hoursFor = dow => { const r = NF.STUDIO[dow] || [7, 21]; return Array.from({ length: r[1] - r[0] + 1 }, (_, i) => r[0] + i); };
+    const hoursFor = dow => { const r = NF.STUDIO[dow] || [7, 21]; return NF.halfSteps(r[0], r[1]); };
     function render() {
       const plan = getPlan();
       el.replaceChildren(h('p.field-label', null, 'Horario fijo semanal'));
@@ -567,8 +592,8 @@
       // El hueco de un horario fijo no puede estar ya ocupado por otro cliente
       const newSched = sched.value();
       const ids = c.partner ? [c.id, c.partner] : [c.id];
-      const clash = newSched.filter(x => !x.group).map(x => NF.db().clients.find(o => o.active && !ids.includes(o.id) && (o.schedule || []).some(y => !y.group && y.trainer === x.trainer && y.dow === x.dow && y.h === x.h))).find(Boolean);
-      if (clash) { toast(`Ese hueco ya es del horario de ${clash.name}.`, 'warn'); return; }
+      const clash = newSched.filter(x => !x.group).map(x => NF.db().clients.find(o => o.active && !ids.includes(o.id) && (o.schedule || []).some(y => !y.group && y.trainer === x.trainer && y.dow === x.dow && NF.overlaps(y.h, x.h)))).find(Boolean);
+      if (clash) { toast(`Ese hueco choca con el horario de ${clash.name}.`, 'warn'); return; }
       saving = true;
       const saved = await run(() => NF.saveClient(data));
       if (!saved) { saving = false; return; }
@@ -632,7 +657,7 @@
      Cada entrenador bloquea lo suyo; Sergio, además, puede bloquear a
      cualquiera o cerrar el estudio entero (festivos). */
   const visibleAbsences = list => list.filter(b => isOwner() || b.trainer === me().trainer);
-  const absLabel = b => `${T(b.trainer).name}${b.allDay ? '' : ` ${b.from}–${b.to} h`}`;
+  const absLabel = b => `${T(b.trainer).name}${b.allDay ? '' : ` ${NF.hourLabel(b.from)}–${NF.hourLabel(b.to)}`}`;
   views.calendario = () => {
     const m = state.calMonth;
     const firstD = NF.parse(m);
@@ -677,7 +702,7 @@
     if (!isOwner()) return h('div.view', null, head('Mi', 'calendario', nav), h('div.adm-cols', null, left, list));
 
     const groups = NF.db().groups.slice().sort((a, b) => ((a.dow + 6) % 7 - (b.dow + 6) % 7) || a.h - b.h);
-    const shifts = NF.TRAINERS.map(t => h('li', null, h('strong', null, t.name + ': '), [1, 2, 3, 4, 5, 6].filter(d => NF.SHIFTS[t.id][d]).map(d => `${NF.DAYS[d].slice(0, 3)} ${NF.SHIFTS[t.id][d][0]}–${NF.SHIFTS[t.id][d][1] + 1} h`).join(' · ')));
+    const shifts = NF.TRAINERS.map(t => h('li', null, h('strong', null, t.name + ': '), [1, 2, 3, 4, 5, 6].filter(d => NF.SHIFTS[t.id][d]).map(d => `${NF.DAYS[d].slice(0, 3)} ${NF.hourLabel(NF.SHIFTS[t.id][d][0])}–${NF.hourLabel(NF.SHIFTS[t.id][d][1] + NF.SESSION_HOURS)}`).join(' · ')));
     return h('div.view', null,
       head('Calendario', 'y horarios', nav),
       h('div.adm-cols', null,
@@ -713,8 +738,8 @@
           h('button.mini-btn.mini-btn--danger', { type: 'button', onclick: () => { m.close(); run(() => NF.removeAbsence(b.id), 'Bloqueo quitado.'); } }, 'Quitar'))))) : null;
 
     const hours = h('div.adm-form.adm-form--grid', null,
-      h('div', null, h('label', { for: 'bl-from' }, 'Desde'), h('select', { id: 'bl-from', onchange: e => { f.from = +e.target.value; } }, Array.from({ length: lastH - openH + 1 }, (_, i) => openH + i).map(x => h('option', { value: x, selected: x === f.from }, NF.hourLabel(x))))),
-      h('div', null, h('label', { for: 'bl-to' }, 'Hasta'), h('select', { id: 'bl-to', onchange: e => { f.to = +e.target.value; } }, Array.from({ length: lastH - openH + 1 }, (_, i) => openH + 1 + i).map(x => h('option', { value: x, selected: x === f.to }, NF.hourLabel(x))))));
+      h('div', null, h('label', { for: 'bl-from' }, 'Desde'), h('select', { id: 'bl-from', onchange: e => { f.from = +e.target.value; } }, NF.halfSteps(openH, lastH).map(x => h('option', { value: x, selected: x === f.from }, NF.hourLabel(x))))),
+      h('div', null, h('label', { for: 'bl-to' }, 'Hasta'), h('select', { id: 'bl-to', onchange: e => { f.to = +e.target.value; } }, NF.halfSteps(openH + 0.5, lastH + NF.SESSION_HOURS).map(x => h('option', { value: x, selected: x === f.to }, NF.hourLabel(x))))));
     hours.hidden = true;
     const scope = h('div.choices.choices--dark', { role: 'radiogroup', 'aria-labelledby': 'bl-len' },
       radio('bl-len', 'day', 'Todo el día', true, () => { f.allDay = true; hours.hidden = true; }),
@@ -752,7 +777,7 @@
     const isNew = !g;
     g = g || { dow: 1, h: 19, trainer: (NF.TRAINERS.find(t => t.role === 'trainer') || NF.TRAINERS[0] || {}).id, cap: 4 };
     const dow = h('select', { id: 'g-d' }, [1, 2, 3, 4, 5, 6].map(d => h('option', { value: d, selected: g.dow === d }, NF.DAYS[d])));
-    const hr = h('select', { id: 'g-h' }, Array.from({ length: 15 }, (_, i) => i + 7).map(x => h('option', { value: x, selected: g.h === x }, NF.hourLabel(x))));
+    const hr = h('select', { id: 'g-h' }, NF.halfSteps(7, 21).map(x => h('option', { value: x, selected: g.h === x }, NF.hourLabel(x))));
     const tr = h('select', { id: 'g-t' }, NF.TRAINERS.map(t => h('option', { value: t.id, selected: g.trainer === t.id }, t.name)));
     const cap = h('input', { id: 'g-c', type: 'number', min: '2', max: '8', value: g.cap });
     const m = modal({
@@ -776,7 +801,7 @@
     const days = Array.from({ length: 28 }, (_, i) => NF.ymd(NF.addDays(start, i)));
     const heat = {};
     NF.db().bookings.filter(b => days.includes(b.date) && NF.counts(b)).forEach(b => {
-      const k = NF.parse(b.date).getDay() + '-' + b.h;
+      const k = NF.parse(b.date).getDay() + '-' + Math.floor(b.h);
       heat[k] = heat[k] || new Set(); heat[k].add(b.date + b.trainer);
     });
     const hmax = Math.max(1, ...Object.values(heat).map(s => s.size));
