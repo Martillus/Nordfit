@@ -219,3 +219,17 @@ update public.settings set
   iban          = 'ES52 0049 1108 2227 1049 9421',
   bizum_phone   = '687 38 69 17',
   contact_email = 'nordfit90@gmail.com';
+
+-- Si se crea un cliente sin precio o sin clases al mes, se toman los de su plan
+create or replace function private.clients_pricing_defaults() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.price_per_session is null or new.sessions_per_month is null then
+    select coalesce(new.price_per_session, p.single_price, 0), coalesce(new.sessions_per_month, p.sessions_per_month)
+      into new.price_per_session, new.sessions_per_month
+    from public.plans p where p.code = new.plan_code;
+  end if;
+  return new;
+end $$;
+create trigger clients_pricing_defaults before insert on public.clients
+  for each row execute function private.clients_pricing_defaults();
