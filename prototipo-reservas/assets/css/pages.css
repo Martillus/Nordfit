@@ -375,3 +375,18 @@ fieldset.field { border: 0; margin: 0; padding: 0; }
 .cta-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 32px; }
 .cta-row .lead { max-width: 44ch; margin: 0; }
 .faq .cta-row { grid-column: 1 / -1; }
+.plan__price .plan__from { align-self: flex-start; margin-top: .6em; font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .7; }
+
+/* Fotos del estudio en los huecos de imagen */
+.photo { display: block; width: 100%; height: 100%; object-fit: cover; }
+.hs__media .photo, .coach__media .photo, .hover-fig__item .photo { position: absolute; inset: 0; }
+.coach__media { overflow: hidden; border-radius: 4px; }
+.svc__detail .photo { height: auto; aspect-ratio: 16 / 10; border-radius: 4px; max-width: 100%; }
+
+/* Galería del estudio */
+.gal { columns: 2; column-gap: clamp(10px, 1.6vw, 20px); }
+@media (min-width: 760px) { .gal { columns: 3; } }
+@media (min-width: 1200px) { .gal { columns: 4; } }
+.gal__item { margin: 0 0 clamp(10px, 1.6vw, 20px); break-inside: avoid; overflow: hidden; border-radius: 4px; }
+.gal__item img { display: block; width: 100%; height: auto; transition: transform .8s cubic-bezier(.2, .7, .2, 1); }
+@media (hover: hover) { .gal__item:hover img { transform: scale(1.04); } }
