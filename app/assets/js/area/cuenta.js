@@ -473,7 +473,7 @@
         form,
         h('aside.datos__plan', null,
           h('h3', null, 'Tu plan'),
-          h('p', null, h('strong', null, plan().name), ` · ${plan().sessions} sesiones al mes · ${NF.money(plan().price)}`),
+          h('p', null, h('strong', null, plan().name), ` · ${me().sessions} sesiones al mes · ${NF.money(me().price)} por sesión · ${NF.money(NF.monthly(me()))} al mes`),
           h('p.muted', null, '¿Quieres cambiar de plan, de entrenador, tu nombre o tu email? Escríbenos y lo ajustamos.'),
           h('a.link-btn', { href: 'https://wa.me/34687386917', target: '_blank', rel: 'noopener' }, icon('wa'), 'Escribir por WhatsApp')))
     );

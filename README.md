@@ -21,8 +21,8 @@ node build.js
 
 No hay dependencias: GSAP, ScrollTrigger y Lenis se cargan desde CDN, y las fuentes (Montserrat + Manrope) desde Google Fonts.
 
-## Fotos pendientes
-Los huecos rayados con el texto «Foto pendiente» indican qué foto va en cada sitio. Sustituye el bloque `{{ph(...)}}` del archivo en `src/pages/` por un `<img>` y vuelve a ejecutar `node build.js`.
+## Fotos
+Las fotos del estudio están en `app/assets/img/fotos/` (34 fotos, reducidas a 1600 px). Para poner una foto en una página usa un `<img class="photo" …>` dentro del hueco y vuelve a ejecutar `node build.js` en `app/`.
 
 ## Revisar antes de publicar
 - Precios de `tarifas.html` (son orientativos).

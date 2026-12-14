@@ -529,3 +529,27 @@ body:has(.mbar) .toast { bottom: 96px; }
 .client-danger { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--line-dark); }
 .link-btn--danger { font-size: .8rem; font-weight: 500; color: #c46a5a; }
 .link-btn--danger:hover { color: #e48a78; }
+
+/* Ficha de cliente: plan con precio por clase editable y clases al mes */
+.plan-picks { display: grid; gap: 8px; }
+.plan-pick { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line-dark); transition: box-shadow .2s, background .2s; }
+.plan-pick > input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+.plan-pick > label { margin: 0; display: grid; gap: 2px; cursor: pointer; color: var(--silver); }
+.plan-pick > label::before { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.plan-pick > label strong { font-size: .95rem; }
+.plan-pick > label small { font-family: var(--f-body); font-weight: 400; color: var(--steel); }
+.plan-pick:has(input[type="radio"]:checked) { box-shadow: inset 0 0 0 2px var(--silver); background: rgba(207, 212, 219, .06); }
+.plan-pick:has(input[type="radio"]:focus-visible) { outline: 2px solid var(--oak); outline-offset: 3px; }
+.plan-pick__price { position: relative; display: flex; align-items: center; gap: 8px; color: var(--steel); font-size: .82rem; white-space: nowrap; }
+.adm-form .plan-pick__price input { width: 84px; padding: 8px 10px; text-align: right; }
+.ses-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.adm-form .ses-row > input { width: 96px; padding: 9px 12px; }
+.plan-total { margin: 2px 0 0; color: var(--silver); font-weight: 600; font-size: .9rem; }
+.adm-form textarea { resize: vertical; }
+.group-list small + small { display: block; }
+.group-list .no-cap { text-transform: none; }
+
+/* Grupos y parejas: semana de un vistazo */
+.week-mini { display: grid; grid-template-columns: repeat(6, minmax(120px, 1fr)); gap: 10px; overflow-x: auto; }
+.week-mini__day { display: grid; align-content: start; gap: 6px; }
+.week-mini__day > strong { font-family: var(--f-display); font-size: .8rem; color: var(--steel); }

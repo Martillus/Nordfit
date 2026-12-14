@@ -17,7 +17,7 @@
   const me = () => NF.session.admin();
   const isOwner = () => me()?.role === 'owner';
   const NAV = {
-    owner: [['resumen', 'Resumen'], ['solicitudes', 'Solicitudes'], ['agenda', 'Agenda'], ['clientes', 'Clientes'], ['pagos', 'Pagos'], ['calendario', 'Calendario'], ['stats', 'Estadísticas']],
+    owner: [['resumen', 'Resumen'], ['solicitudes', 'Solicitudes'], ['agenda', 'Agenda'], ['clientes', 'Clientes'], ['pagos', 'Pagos'], ['calendario', 'Calendario'], ['stats', 'Estadísticas'], ['clases', 'Grupos y parejas']],
     trainer: [['hoy', 'Mi día'], ['solicitudes', 'Solicitudes'], ['agenda', 'Mi agenda'], ['calendario', 'Mi calendario']]
   };
   const navEl = document.querySelector('[data-nav]');
@@ -161,7 +161,7 @@
     const m = modal({
       title: `${c.name} · ${NF.cap(NF.monthLabel(p.month))}`,
       body: h('div.stack', null,
-        h('p.muted', null, `Bono ${NF.PLANS[c.plan].name} · tarifa ${NF.money(NF.PLANS[c.plan].price)}`),
+        h('p.muted', null, `${NF.PLANS[c.plan].name} · ${c.sessions} clases × ${NF.money(c.price)} = ${NF.money(NF.monthly(c))} al mes`),
         h('div.stack.stack--tight', null, h('p.field-label', { id: 'ep-st-l' }, 'Estado'), statusGroup),
         methodWrap,
         paidOnly,
@@ -471,8 +471,8 @@
     const rows = list.map(c => {
       const u = NF.usage(c.id, cur);
       return h('tr', { class: c.active ? '' : 'is-muted' },
-        h('th', { scope: 'row' }, h('button.row-link', { type: 'button', onclick: () => clientModal(c) }, c.name), c.active ? null : h('small', null, ' · de baja')),
-        h('td', null, NF.PLANS[c.plan].short),
+        h('th', { scope: 'row' }, h('button.row-link', { type: 'button', onclick: () => clientModal(c) }, c.name), c.access ? null : h('small', null, ' · sin acceso'), c.active ? null : h('small', null, ' · de baja')),
+        h('td', null, NF.PLANS[c.plan].short, h('small.cell-note', null, `${NF.money(c.price)}/clase · ${c.sessions} al mes`)),
         h('td', null, c.plan === 'grupo' ? '—' : T(c.trainer).name),
         h('td', null, c.active ? h('button.status-btn', { type: 'button', title: 'Cambiar el pago de este mes', onclick: () => editMonth(c.id, cur, u.paid ? {} : { status: 'paid' }) }, payStatus(u.payment)) : '—'),
         h('td.num', null, c.active ? `${u.used}/${u.total}` : '—'),
@@ -529,27 +529,96 @@
     run(() => NF.deleteClient(c.id), `${c.name} ha sido borrado.`);
   }
 
-  function clientModal(c) {
+  function clientModal(c, preset = {}) {
     const isNew = !c;
-    c = c || { name: '', email: '', phone: '', plan: 'personal', trainer: (NF.TRAINERS[0] || {}).id, partner: null, method: 'transfer', active: true, notes: '' };
+    const defPlan = preset.plan || 'personal';
+    c = c || { name: '', email: '', phone: '', plan: defPlan, price: (NF.PLANS[defPlan] || {}).perClass || 0, sessions: 8, access: true,
+      trainer: (NF.TRAINERS[0] || {}).id, partner: null, method: 'transfer', active: true, notes: '', injuries: '', goals: '' };
     const f = h('form.adm-form.adm-form--grid', { novalidate: true });
+    const st = { plan: c.plan, access: c.access !== false, sessions: c.sessions || 8 };
     const inp = (name, label, attrs = {}) => [h('label', { for: 'cf-' + name }, label), h('input', Object.assign({ id: 'cf-' + name, name, value: c[name] || '' }, attrs))];
     const sel = (name, label, options) => [h('label', { for: 'cf-' + name }, label), h('select', { id: 'cf-' + name, name }, options.map(([v, t]) => h('option', { value: v, selected: c[name] === v }, t)))];
-    f.append(
+    const area = (name, label, ph) => h('div.span2', null, h('label', { for: 'cf-' + name }, label), h('textarea', { id: 'cf-' + name, name, rows: '2', placeholder: ph }, c[name] || ''));
+    const radio = (name, value, label, checked, onchange) => [
+      h('input', { type: 'radio', name, id: `${name}-${value}`, value, checked, onchange }),
+      h('label', { for: `${name}-${value}` }, label)];
+
+    // Tipo de cliente: con área de cliente (entra con su email) o solo en el panel (sin email)
+    const accessHelp = h('p.muted.small');
+    const accessBox = h('div.span2', null, h('p.field-label', { id: 'cf-acc-l' }, 'Tipo de cliente'),
+      h('div.choices.choices--dark', { role: 'radiogroup', 'aria-labelledby': 'cf-acc-l' },
+        radio('cf-acc', 'yes', 'Con área de cliente', st.access, () => { st.access = true; syncAccess(); }),
+        radio('cf-acc', 'no', 'Solo en el panel (sin email)', !st.access, () => { st.access = false; syncAccess(); })),
+      accessHelp);
+    const emailWrap = h('div', null, inp('email', 'Email (para entrar)', { type: 'email' }));
+
+    // Plan y precio por clase: se elige uno de los tres y su precio se puede cambiar para este cliente
+    const prices = {};
+    const planCards = Object.values(NF.PLANS).map(p => {
+      const price = h('input', { type: 'number', min: '0', step: '0.5', inputmode: 'decimal', 'aria-label': `Precio por clase · ${p.name}`,
+        value: p.id === c.plan ? c.price : p.perClass, oninput: () => { pick(p.id); updateTotal(); } });
+      prices[p.id] = price;
+      const id = 'cf-plan-' + p.id;
+      return h('div.plan-pick', { 'data-plan': p.id },
+        h('input', { type: 'radio', name: 'cf-plan', id, value: p.id, checked: p.id === c.plan, onchange: () => pick(p.id) }),
+        h('label', { for: id }, h('strong', null, p.name), h('small', null, `Precio normal ${NF.money(p.perClass)}`)),
+        h('span.plan-pick__price', null, price, h('span', null, '€ / clase')));
+    });
+    function pick(id) {
+      if (st.plan === id) return;
+      st.plan = id;
+      f.querySelector('#cf-plan-' + id).checked = true;
+      sched.render(); syncPartner(); updateTotal();
+    }
+    const planBox = h('div.span2', null, h('p.field-label', null, 'Plan y precio por clase'), h('div.plan-picks', null, planCards),
+      h('p.muted.small', null, 'El precio de cada plan se puede cambiar para este cliente (por ejemplo, si le cobras menos).'));
+
+    // Clases al mes (su bono)
+    const BONOS = [4, 8, 12, 16];
+    const other = h('input', { type: 'number', min: '1', max: '40', step: '1', inputmode: 'numeric', 'aria-label': 'Otro número de clases al mes',
+      value: BONOS.includes(st.sessions) ? '' : st.sessions, placeholder: 'Otro', oninput: () => {
+        const n = Math.round(+other.value);
+        if (n >= 1 && n <= 40) { st.sessions = n; f.querySelectorAll('[name="cf-ses"]').forEach(r => { r.checked = false; }); updateTotal(); }
+      } });
+    const total = h('p.plan-total');
+    const sesBox = h('div.span2', null, h('p.field-label', { id: 'cf-ses-l' }, 'Clases al mes'),
+      h('div.ses-row', null,
+        h('div.choices.choices--dark', { role: 'radiogroup', 'aria-labelledby': 'cf-ses-l' },
+          BONOS.map(n => radio('cf-ses', n, String(n), st.sessions === n, () => { st.sessions = n; other.value = ''; updateTotal(); }))),
+        other),
+      total);
+    const priceOf = () => Math.round(Number(prices[st.plan].value) * 100) / 100;
+    function updateTotal() {
+      const p = priceOf();
+      total.textContent = Number.isFinite(p) && p >= 0 ? `Total al mes: ${NF.money(Math.round(p * st.sessions * 100) / 100)} (${st.sessions} clases × ${NF.money(p)})` : 'Escribe un precio válido.';
+    }
+
+    f.append(...[
+      accessBox,
       h('div', null, inp('name', 'Nombre y apellidos', { required: true })),
-      h('div', null, inp('email', 'Email (para entrar)', { type: 'email', required: true })),
-      h('div', null, inp('phone', 'Teléfono', { type: 'tel', required: true })),
-      h('div', null, sel('plan', 'Plan', Object.values(NF.PLANS).map(p => [p.id, `${p.name} · ${NF.money(p.price)}`]))),
+      emailWrap,
+      h('div', null, inp('phone', 'Teléfono', { type: 'tel' })),
       h('div', null, sel('trainer', 'Entrenador', NF.TRAINERS.map(t => [t.id, t.name]))),
       h('div', null, sel('method', 'Suele pagar con', Object.entries(NF.METHODS))),
       partnerField(),
-      h('div.span2', null, h('label', { for: 'cf-notes' }, 'Notas (lesiones, objetivos…)'), h('textarea', { id: 'cf-notes', name: 'notes', rows: '3' }, c.notes || '')),
-      isNew ? null : h('label.check.span2', null, h('input', { type: 'checkbox', name: 'active', checked: c.active }), ' Cliente activo'));
-    const sched = scheduleEditor(c.schedule, () => f.plan.value, () => f.trainer.value);
+      planBox,
+      sesBox,
+      area('notes', 'Notas', 'Cualquier cosa que el equipo deba saber'),
+      area('injuries', 'Lesiones', 'Ej.: rodilla derecha operada en 2023'),
+      area('goals', 'Objetivos', 'Ej.: ganar fuerza, bajar de peso, preparar una carrera…'),
+      isNew ? null : h('label.check.span2', null, h('input', { type: 'checkbox', name: 'active', checked: c.active }), ' Cliente activo')].filter(Boolean));
+    const sched = scheduleEditor(c.schedule, () => st.plan, () => f.trainer.value);
     f.append(h('div.span2', null, sched.el));
-    const syncPartner = () => { f.querySelector('[data-partner]').hidden = f.plan.value !== 'pareja'; };
-    f.plan.addEventListener('change', () => { sched.render(); syncPartner(); });
-    syncPartner();
+    const syncPartner = () => { f.querySelector('[data-partner]').hidden = st.plan !== 'pareja'; };
+    function syncAccess() {
+      emailWrap.hidden = !st.access;
+      f.email.required = st.access;
+      f.phone.required = st.access;
+      accessHelp.textContent = st.access
+        ? 'Entra en su área con su email: ve sus sesiones, pide cambios y avisa de sus pagos.'
+        : 'Para quien no va a usar la web (por ejemplo, personas mayores). No necesita email: lo gestionas tú desde el panel y su horario fijo bloquea esas horas en la agenda.';
+    }
+    syncPartner(); syncAccess(); updateTotal();
     // Pareja: otro cliente del bono En pareja que aún no tenga pareja (el horario fijo se comparte)
     function partnerField() {
       const opts = NF.db().clients.filter(x => x.active && x.plan === 'pareja' && x.id !== c.id && (!x.partner || x.partner === c.id))
@@ -573,7 +642,7 @@
     }
     const m = modal({
       title: isNew ? 'Nuevo cliente' : c.name, wide: true,
-      body: h('div.stack', null, isNew ? h('p.muted', null, 'Después de la valoración inicial, da de alta al cliente con su plan y su horario fijo. Entrará en su área con este email.') : null, f, history,
+      body: h('div.stack', null, isNew ? h('p.muted', null, 'Después de la valoración inicial, da de alta al cliente con su plan, su precio, sus clases al mes y su horario fijo.') : null, f, history,
         isNew || !isOwner() ? null : h('div.client-danger', null, h('button.link-btn.link-btn--danger', { type: 'button', onclick: () => { m.close(); deleteFlow(c); } }, 'Borrar cliente'))),
       actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn(isNew ? 'Crear cliente' : 'Guardar', { noIcon: true, onclick: () => f.requestSubmit() })]
     });
@@ -584,10 +653,14 @@
       const bad = [...f.querySelectorAll('[required]')].filter(i => !i.value.trim() || !i.checkValidity());
       f.querySelectorAll('input').forEach(i => i.classList.toggle('is-error', bad.includes(i)));
       if (bad.length) { bad[0].focus(); return; }
-      const email = f.email.value.trim().toLowerCase();
-      if (NF.db().clients.some(x => x.email.toLowerCase() === email && x.id !== c.id)) { f.email.classList.add('is-error'); toast('Ya hay un cliente con ese email.', 'warn'); return; }
-      const data = { name: f.name.value.trim(), email, phone: f.phone.value.trim(), plan: f.plan.value, trainer: f.trainer.value, method: f.method.value, notes: f.notes.value.trim(),
-        partner: f.plan.value === 'pareja' ? (f.partner.value || null) : null };
+      const email = st.access ? f.email.value.trim().toLowerCase() : '';
+      if (email && NF.db().clients.some(x => (x.email || '').toLowerCase() === email && x.id !== c.id)) { f.email.classList.add('is-error'); toast('Ya hay un cliente con ese email.', 'warn'); return; }
+      const price = priceOf();
+      if (!Number.isFinite(price) || price < 0 || prices[st.plan].value === '') { prices[st.plan].classList.add('is-error'); prices[st.plan].focus(); toast('Escribe el precio por clase.', 'warn'); return; }
+      const data = { name: f.name.value.trim(), email, phone: f.phone.value.trim(), plan: st.plan, trainer: f.trainer.value, method: f.method.value,
+        notes: f.notes.value.trim(), injuries: f.injuries.value.trim(), goals: f.goals.value.trim(),
+        price, sessions: st.sessions, access: st.access,
+        partner: st.plan === 'pareja' ? (f.partner.value || null) : null };
       if (!isNew) { data.id = c.id; data.active = f.active.checked; }
       // El hueco de un horario fijo no puede estar ya ocupado por otro cliente
       const newSched = sched.value();
@@ -701,7 +774,6 @@
       grid);
     if (!isOwner()) return h('div.view', null, head('Mi', 'calendario', nav), h('div.adm-cols', null, left, list));
 
-    const groups = NF.db().groups.slice().sort((a, b) => ((a.dow + 6) % 7 - (b.dow + 6) % 7) || a.h - b.h);
     const shifts = NF.TRAINERS.map(t => h('li', null, h('strong', null, t.name + ': '), [1, 2, 3, 4, 5, 6].filter(d => NF.SHIFTS[t.id][d]).map(d => `${NF.DAYS[d].slice(0, 3)} ${NF.hourLabel(NF.SHIFTS[t.id][d][0])}–${NF.hourLabel(NF.SHIFTS[t.id][d][1] + NF.SESSION_HOURS)}`).join(' · ')));
     return h('div.view', null,
       head('Calendario', 'y horarios', nav),
@@ -709,12 +781,7 @@
         left,
         h('div.stack', null,
           list,
-          h('section.card', null,
-            h('h2.card__title', null, 'Grupos reducidos fijos'),
-            h('ul.group-list', null, groups.map(g => h('li', null,
-              h('span', null, h('strong', null, `${NF.DAYS[g.dow]} ${NF.hourLabel(g.h)}`), h('small', null, `${T(g.trainer).name} · ${g.cap} plazas`)),
-              h('span.btn-row', null, h('button.mini-btn', { type: 'button', onclick: () => groupModal(g) }, 'Editar'), h('button.mini-btn.mini-btn--danger', { type: 'button', onclick: async () => { if (await confirm('Quitar grupo', `Se quita el grupo de los ${NF.DAYS[g.dow]} a las ${NF.hourLabel(g.h)} y sale del horario fijo de sus alumnos. Las sesiones ya creadas se mantienen.`, 'Quitar', { danger: true })) run(() => NF.removeGroup(g.id), 'Grupo quitado.'); } }, 'Quitar'))))),
-            h('button.mini-btn', { type: 'button', onclick: () => groupModal(null) }, icon('plus'), 'Añadir grupo')),
+          h('section.card', null, h('h2.card__title', null, 'Grupos y parejas'), h('p.muted.small', null, 'Las clases en grupo y las parejas se gestionan en su propia sección.'), h('button.mini-btn', { type: 'button', onclick: () => go('clases') }, 'Ir a Grupos y parejas')),
           h('section.card', null, h('h2.card__title', null, 'Turnos de entrenadores'), h('ul.plain', null, shifts), h('p.muted.small', null, 'Para cambiar los turnos, avísanos.')))));
   };
 
@@ -775,20 +842,78 @@
   }
   function groupModal(g) {
     const isNew = !g;
-    g = g || { dow: 1, h: 19, trainer: (NF.TRAINERS.find(t => t.role === 'trainer') || NF.TRAINERS[0] || {}).id, cap: 4 };
+    g = g || { name: '', dow: 1, h: 19, trainer: (NF.TRAINERS.find(t => t.role === 'trainer') || NF.TRAINERS[0] || {}).id, cap: 4 };
+    const name = h('input', { id: 'g-n', value: g.name || '', maxlength: '40', placeholder: 'Ej.: Fuerza, Movilidad, Mayores…' });
     const dow = h('select', { id: 'g-d' }, [1, 2, 3, 4, 5, 6].map(d => h('option', { value: d, selected: g.dow === d }, NF.DAYS[d])));
     const hr = h('select', { id: 'g-h' }, NF.halfSteps(7, 21).map(x => h('option', { value: x, selected: g.h === x }, NF.hourLabel(x))));
     const tr = h('select', { id: 'g-t' }, NF.TRAINERS.map(t => h('option', { value: t.id, selected: g.trainer === t.id }, t.name)));
-    const cap = h('input', { id: 'g-c', type: 'number', min: '2', max: '8', value: g.cap });
+    const cap = h('input', { id: 'g-c', type: 'number', min: '2', max: '12', value: g.cap });
     const m = modal({
-      title: isNew ? 'Nuevo grupo fijo' : 'Editar grupo',
-      body: h('div.adm-form.adm-form--grid', null, h('div', null, h('label', { for: 'g-d' }, 'Día'), dow), h('div', null, h('label', { for: 'g-h' }, 'Hora'), hr), h('div', null, h('label', { for: 'g-t' }, 'Entrenador'), tr), h('div', null, h('label', { for: 'g-c' }, 'Plazas'), cap)),
+      title: isNew ? 'Nueva clase en grupo' : 'Editar clase en grupo',
+      body: h('div.adm-form.adm-form--grid', null, h('div.span2', null, h('label', { for: 'g-n' }, 'Nombre (opcional)'), name), h('div', null, h('label', { for: 'g-d' }, 'Día'), dow), h('div', null, h('label', { for: 'g-h' }, 'Hora'), hr), h('div', null, h('label', { for: 'g-t' }, 'Entrenador'), tr), h('div', null, h('label', { for: 'g-c' }, 'Plazas'), cap)),
       actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn('Guardar', { noIcon: true, onclick: () => {
         m.close();
-        run(() => NF.saveGroup({ id: g.id, dow: +dow.value, h: +hr.value, trainer: tr.value, cap: Math.max(2, Math.min(8, +cap.value || 4)) }), 'Grupo guardado.');
+        run(() => NF.saveGroup({ id: g.id, name: name.value.trim(), dow: +dow.value, h: +hr.value, trainer: tr.value, cap: Math.max(2, Math.min(12, +cap.value || 4)) }), 'Grupo guardado.');
       } })]
     });
   }
+
+  /* Grupos y parejas: clases en grupo fijas (día, hora, entrenador, plazas y quién va)
+     y parejas que entrenan juntas con su horario fijo */
+  const byWeek = (a, b) => ((a.dow + 6) % 7 - (b.dow + 6) % 7) || a.h - b.h;
+  const groupTitle = g => `${NF.cap(NF.DAYS[g.dow])} ${NF.hourLabel(g.h)}${g.name ? ' · ' + g.name : ''}`;
+  views.clases = () => {
+    const groups = NF.db().groups.slice().sort(byWeek);
+    const members = g => NF.db().clients.filter(c => c.active && (c.schedule || []).some(x => x.group === g.id));
+    const groupCard = h('section.card', null,
+      h('h2.card__title', null, 'Clases en grupo', h('span.count', null, String(groups.length))),
+      h('p.muted.small', null, 'Clases fijas de cada semana. Los clientes de grupo se apuntan desde su ficha («Horario fijo semanal»).'),
+      groups.length ? h('ul.group-list', null, groups.map(g => {
+        const who = members(g);
+        return h('li', null,
+          h('span', null, h('strong', null, groupTitle(g)),
+            h('small', null, `${T(g.trainer).name} · ${who.length}/${g.cap} plazas`),
+            h('small', null, who.length ? who.map(c => short(c.name)).join(', ') : 'Nadie apuntado todavía')),
+          h('span.btn-row', null,
+            h('button.mini-btn', { type: 'button', onclick: () => groupModal(g) }, 'Editar'),
+            h('button.mini-btn.mini-btn--danger', { type: 'button', onclick: async () => { if (await confirm('Quitar clase', `Se quita la clase de los ${NF.DAYS[g.dow]} a las ${NF.hourLabel(g.h)} y sale del horario fijo de sus alumnos. Las sesiones ya creadas se mantienen.`, 'Quitar', { danger: true })) run(() => NF.removeGroup(g.id), 'Clase quitada.'); } }, 'Quitar')));
+      })) : h('p.muted', null, 'Aún no hay clases en grupo.'),
+      h('div.btn-row', null,
+        h('button.mini-btn', { type: 'button', onclick: () => groupModal(null) }, icon('plus'), 'Añadir clase en grupo'),
+        h('button.mini-btn', { type: 'button', onclick: () => clientModal(null, { plan: 'grupo' }) }, icon('plus'), 'Nuevo cliente de grupo')));
+
+    // Semana de un vistazo
+    const days = [1, 2, 3, 4, 5, 6];
+    const week = h('div.week-mini', null, days.map(d => h('div.week-mini__day', null,
+      h('strong', null, NF.cap(NF.DAYS[d])),
+      groups.filter(g => g.dow === d).length
+        ? groups.filter(g => g.dow === d).map(g => h('button.ev.ev--grupo' + (T(g.trainer).slug ? '.ev--' + T(g.trainer).slug : ''), { type: 'button', onclick: () => groupModal(g) },
+            h('span.ev__who', null, `${NF.hourLabel(g.h)}${g.name ? ' · ' + g.name : ''}`), h('span.ev__tr', null, `${T(g.trainer).name} · ${members(g).length}/${g.cap}`)))
+        : h('small.muted', null, '—'))));
+
+    // Parejas: clientes del plan En pareja, juntos si ya tienen pareja
+    const pareja = NF.db().clients.filter(c => c.active && c.plan === 'pareja').sort((a, b) => a.name.localeCompare(b.name));
+    const seen = new Set();
+    const pairs = [];
+    pareja.forEach(c => { if (seen.has(c.id)) return; seen.add(c.id); const p = c.partner && NF.client(c.partner); if (p) seen.add(p.id); pairs.push([c, p]); });
+    const schedText = c => (c.schedule || []).length ? c.schedule.map(x => `${NF.DAYS[x.dow].slice(0, 3)} ${NF.hourLabel(x.h)}`).join(' · ') : 'Sin horario fijo';
+    const pairCard = h('section.card', null,
+      h('h2.card__title', null, 'Parejas', h('span.count', null, String(pairs.length))),
+      h('p.muted.small', null, 'Dos clientes del plan «En pareja» que entrenan juntos. El horario fijo se comparte: al cambiarlo en la ficha de uno, cambia para los dos.'),
+      pairs.length ? h('ul.group-list', null, pairs.map(([a, b]) => h('li', null,
+        h('span', null, h('strong.no-cap', null, b ? `${a.name} y ${b.name}` : a.name),
+          h('small', null, b ? `${T(a.trainer).name} · ${schedText(a)}` : 'Aún sin pareja asignada'),
+          h('small', null, b ? `${NF.money(a.price)} y ${NF.money(b.price)} por clase · ${a.sessions} clases al mes` : `${NF.money(a.price)} por clase · ${a.sessions} clases al mes`)),
+        h('span.btn-row', null,
+          h('button.mini-btn', { type: 'button', onclick: () => clientModal(a) }, 'Editar ' + first(a.name)),
+          b ? h('button.mini-btn', { type: 'button', onclick: () => clientModal(b) }, 'Editar ' + first(b.name)) : null)))) : h('p.muted', null, 'Aún no hay parejas.'),
+      h('button.mini-btn', { type: 'button', onclick: () => clientModal(null, { plan: 'pareja' }) }, icon('plus'), 'Nuevo cliente en pareja'));
+
+    return h('div.view', null,
+      head('Grupos', 'y parejas'),
+      h('section.card', null, h('h2.card__title', null, 'Clases en grupo de la semana'), week),
+      h('div.adm-cols', null, groupCard, pairCard));
+  };
 
   /* Estadísticas */
   views.stats = () => {
