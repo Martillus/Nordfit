@@ -44,7 +44,7 @@ function head(meta) {
 <meta name="theme-color" content="#0d121a">
 <meta property="og:title" content="${meta.title}">
 <meta property="og:description" content="${meta.desc}">
-<meta property="og:image" content="assets/img/estudio-nordfit-sala.jpg">
+<meta property="og:image" content="assets/img/fotos/sala-logo-panoramica.jpg">
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

@@ -104,7 +104,7 @@ window.NF = (() => {
     api.TRAINERS = staff.filter(s => s.active).map(s => staffById[s.id]);
     api.PLANS = Object.fromEntries(plans.map(p => [p.code, {
       id: p.code, name: p.name, short: p.short_name, price: Number(p.monthly_price),
-      single: p.single_price == null ? null : Number(p.single_price), sessions: p.sessions_per_month, isGroup: p.is_group
+      single: p.single_price == null ? null : Number(p.single_price), perClass: Number(p.single_price || 0), sessions: p.sessions_per_month, isGroup: p.is_group
     }]));
     api.STUDIO = {};
     hours.forEach(x => { api.STUDIO[toJsDow(x.weekday)] = [x.first_hour, x.last_hour]; });
@@ -120,7 +120,9 @@ window.NF = (() => {
       dow: toJsDow(s.weekday), h: s.start_hour, trainer: s.trainer_id, group: s.group_id || undefined
     }));
     const cl = clients.map(c => ({
-      id: c.id, name: c.full_name, email: c.email, phone: c.phone || '', plan: c.plan_code, trainer: c.trainer_id,
+      id: c.id, name: c.full_name, email: c.email || '', phone: c.phone || '', plan: c.plan_code,
+      price: Number(c.price_per_session), sessions: c.sessions_per_month, access: c.has_access,
+      injuries: c.injuries || '', goals: c.goals || '', trainer: c.trainer_id,
       partner: c.partner_id, method: c.preferred_method, since: c.start_date, active: c.active, notes: c.notes || '',
       hasAccount: !!c.user_id,
       schedule: (schedBy[c.id] || []).sort((a, b) => ((a.dow + 6) % 7) - ((b.dow + 6) % 7) || a.h - b.h)
@@ -146,7 +148,7 @@ window.NF = (() => {
 
     mem = {
       clients: cl,
-      groups: groups.map(g => ({ id: g.id, name: g.name, dow: toJsDow(g.weekday), h: g.start_hour, trainer: g.trainer_id, cap: g.capacity })),
+      groups: groups.map(g => ({ id: g.id, name: g.name || '', dow: toJsDow(g.weekday), h: g.start_hour, trainer: g.trainer_id, cap: g.capacity })),
       closures: closures.map(x => ({ id: x.id, date: x.date, reason: x.reason })),
       absences: absences.map(a => ({ id: a.id, trainer: a.staff_id, date: a.date, allDay: a.all_day, from: a.from_hour, to: a.to_hour, reason: a.reason })),
       bookings: merged,
@@ -244,14 +246,15 @@ window.NF = (() => {
   const payment = (clientId, month) => mem.payments.find(p => p.client === clientId && p.month === month) || null;
   const bookingsOf = clientId => mem.bookings.filter(b => b.clients.includes(clientId))
     .sort((a, b) => tkey(a.date, a.h).localeCompare(tkey(b.date, b.h)));
+  // Importe del mes de un cliente: su precio por clase × sus clases al mes
+  const monthly = c => Math.round(c.price * c.sessions * 100) / 100;
   function usage(clientId, month) {
     const c = client(clientId);
     const p = payment(clientId, month);
-    const plan = api.PLANS[c.plan];
     const used = mem.bookings.filter(b => b.clients.includes(clientId) && b.date.startsWith(month) && counts(b)).length;
     return {
       paid: !!p && p.status === 'paid', promised: !!p && p.promised, canBook: true, payment: p,
-      total: plan.sessions, used, left: Math.max(0, plan.sessions - used), price: plan.price
+      total: c.sessions, used, left: Math.max(0, c.sessions - used), price: monthly(c)
     };
   }
   const pendingTo = (date, h, exceptId) => mem.requests.filter(r => r.status === 'pending' && r.id !== exceptId && r.to.date === date && r.to.h === h);
@@ -321,12 +324,12 @@ window.NF = (() => {
   }).eq('id', id)));
   async function addPayment(clientId, month) {
     const c = client(clientId);
-    await save(() => q(sb.from('payments').insert({ client_id: clientId, month: month + '-01', amount: api.PLANS[c.plan].price })));
+    await save(() => q(sb.from('payments').insert({ client_id: clientId, month: month + '-01', amount: monthly(c) })));
     return payment(clientId, month);
   }
   async function ensureMonth(month) {
     const rows = mem.clients.filter(c => c.active && c.since.slice(0, 7) <= month && !payment(c.id, month))
-      .map(c => ({ client_id: c.id, month: month + '-01', amount: api.PLANS[c.plan].price }));
+      .map(c => ({ client_id: c.id, month: month + '-01', amount: monthly(c) }));
     if (!rows.length) return 0;
     await save(() => q(sb.from('payments').upsert(rows, { onConflict: 'client_id,month', ignoreDuplicates: true })));
     return rows.length;
@@ -338,8 +341,9 @@ window.NF = (() => {
   // Clientes
   async function saveClient(f) {
     const row = {
-      full_name: f.name, email: f.email, phone: f.phone || null, plan_code: f.plan, trainer_id: f.trainer || null,
-      preferred_method: f.method, notes: f.notes || ''
+      full_name: f.name, email: f.access ? f.email : null, phone: f.phone || null, plan_code: f.plan, trainer_id: f.trainer || null,
+      preferred_method: f.method, notes: f.notes || '', injuries: f.injuries || '', goals: f.goals || '',
+      price_per_session: f.price, sessions_per_month: f.sessions, has_access: f.access
     };
     if ('partner' in f) row.partner_id = f.partner || null;
     if (f.id) {
@@ -390,7 +394,7 @@ window.NF = (() => {
   }));
   const removeAbsence = id => save(() => q(sb.from('staff_absences').delete().eq('id', id)));
   async function saveGroup(g) {
-    const row = { weekday: toIsoDow(g.dow), start_hour: g.h, trainer_id: g.trainer, capacity: g.cap };
+    const row = { name: g.name || '', weekday: toIsoDow(g.dow), start_hour: g.h, trainer_id: g.trainer, capacity: g.cap };
     return save(() => g.id ? q(sb.from('class_groups').update(row).eq('id', g.id)) : q(sb.from('class_groups').insert(row)));
   }
   // Quitar un grupo: deja de ofrecerse y sale del horario fijo de sus alumnos; las sesiones ya creadas se mantienen
@@ -421,7 +425,7 @@ window.NF = (() => {
   return Object.assign(api, {
     sb, METHODS, init, reload, db, session,
     ymd, ym, parse, addDays, addMonths, at, today, thisMonth, monthName, monthLabel, dayLabel, hourLabel, halfSteps, overlaps, cap, money, initials, DAYS, MONTHS,
-    client, trainer, closure, isOpen, absences, absencesOn, isAbsent, payment, bookingsOf, usage, groupTaken, trainerBusy, counts,
+    client, monthly, trainer, closure, isOpen, absences, absencesOn, isAbsent, payment, bookingsOf, usage, groupTaken, trainerBusy, counts,
     requestFor, requestsFor, lastReminder, affectedBy, affectedByAbsence, cancelInfo, receiptFor, slots, slotsReady, loadSlots,
     requestChange, cancelRequest, cancel, pay, updateProfile,
     setPayment, addPayment, ensureMonth, ensureMonths, remind, saveClient, deleteClient, setSchedule,
