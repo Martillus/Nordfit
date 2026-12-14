@@ -375,4 +375,3 @@ fieldset.field { border: 0; margin: 0; padding: 0; }
 .cta-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 32px; }
 .cta-row .lead { max-width: 44ch; margin: 0; }
 .faq .cta-row { grid-column: 1 / -1; }
-.plan__price .plan__from { align-self: flex-start; margin-top: .6em; font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .7; }
