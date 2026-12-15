@@ -381,6 +381,8 @@ window.NF = (() => {
       group_id: g ? g.id : null, source: 'admin', created_by: by
     })))));
   }
+  // Mover una sesión concreta (todos sus participantes) a otro día, hora o entrenador
+  const moveSession = (ids, date, h, trainerId) => save(() => rpc('move_session', { p_ids: ids, p_date: date, p_hour: h, p_trainer: trainerId }));
   async function decideRequest(reqId, accept) {
     try {
       await save(() => rpc('decide_request', { p_request: reqId, p_accept: accept, p_note: '' }));
@@ -438,6 +440,6 @@ window.NF = (() => {
     requestFor, requestsFor, lastReminder, affectedBy, affectedByAbsence, cancelInfo, receiptFor, slots, slotsReady, loadSlots,
     requestChange, cancelRequest, cancel, pay, updateProfile,
     setPayment, addPayment, ensureMonth, ensureMonths, remind, saveClient, deleteClient, setSchedule,
-    adminCancel, adminBook, decideRequest, toggleClosure, addAbsence, removeAbsence, saveGroup, removeGroup
+    adminCancel, adminBook, moveSession, decideRequest, toggleClosure, addAbsence, removeAbsence, saveGroup, removeGroup
   });
 })();

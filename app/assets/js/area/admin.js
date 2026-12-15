@@ -435,7 +435,42 @@
           h('div.btn-row', null, g.items.map(b => h('button.mini-btn.mini-btn--danger', { type: 'button', onclick: async () => {
             m.close();
             if (await confirm('Cancelar sesión', `Se cancela la sesión de ${clientNames(b).join(' y ')} sin descontarla del bono. Recuerda avisarle.`, 'Cancelar sesión', { danger: true })) run(() => NF.adminCancel(b.id), 'Sesión cancelada.');
-          } }, 'Cancelar ' + clientNames(b).map(first).join(' y '))))) : null)
+          } }, 'Cancelar ' + clientNames(b).map(first).join(' y '))))) : null,
+        canMove(g) ? h('div.stack', null, h('p.muted', null, g.kind === 'grupo' ? 'Mover la clase solo este día, con todos sus participantes. El horario fijo del grupo no cambia.' : g.kind === 'pareja' ? 'Mover la sesión de la pareja solo este día. Su horario fijo no cambia.' : 'Mover esta sesión solo este día. El horario fijo no cambia.'),
+          h('div.btn-row', null, h('button.mini-btn', { type: 'button', onclick: () => { m.close(); moveModal(g); } }, icon('clock'), g.kind === 'grupo' ? 'Mover esta clase' : 'Mover esta sesión'))) : null)
+    });
+  }
+  const canMove = g => g.items.length > 0 && NF.at(g.date, g.h).getTime() > Date.now() && (isOwner() || g.trainer === me().trainer);
+  // Mover una clase concreta (grupo, pareja o individual) a otro día, hora o entrenador
+  function moveModal(g) {
+    const ids = g.items.flatMap(b => b.ids || [b.id]);
+    const who = g.items.flatMap(clientNames);
+    const date = h('input', { id: 'mv-d', type: 'date', value: g.date, min: NF.today() });
+    const hr = h('select', { id: 'mv-h' });
+    const tr = h('select', { id: 'mv-t' }, NF.TRAINERS.filter(t => isOwner() || t.id === me().trainer).map(t => h('option', { value: t.id, selected: t.id === g.trainer }, t.name)));
+    const fillHours = () => {
+      const r = NF.STUDIO[NF.parse(date.value || g.date).getDay()];
+      const keep = +hr.value || g.h;
+      hr.replaceChildren(...(r ? NF.halfSteps(r[0], r[1]) : []).map(x => h('option', { value: x, selected: x === keep }, NF.hourLabel(x))));
+      if (!r) hr.append(h('option', { value: '' }, 'Cerrado'));
+    };
+    date.addEventListener('change', fillHours);
+    fillHours();
+    const m = modal({
+      title: g.kind === 'grupo' ? 'Mover clase de grupo' : 'Mover sesión',
+      body: h('div.stack', null,
+        h('p', null, h('strong', null, `${NF.cap(NF.dayLabel(g.date))} · ${NF.hourLabel(g.h)}`), ` · ${T(g.trainer).name}`, h('br'), h('small.muted', null, who.join(', '))),
+        h('div.adm-form.adm-form--grid', null,
+          h('div.span2', null, h('label', { for: 'mv-d' }, 'Nuevo día'), date),
+          h('div', null, h('label', { for: 'mv-h' }, 'Hora'), hr),
+          h('div', null, h('label', { for: 'mv-t' }, 'Entrenador'), tr)),
+        h('p.muted.small', null, 'Se mueve para todos los participantes. No cuenta como sesión nueva: no cambia el bono ni el pago. Recuerda avisarles.')),
+      actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn('Mover', { noIcon: true, onclick: () => {
+        if (!date.value || !hr.value) { toast('Elige un día con el estudio abierto.', 'warn'); return; }
+        if (date.value === g.date && +hr.value === g.h && tr.value === g.trainer) { m.close(); return; }
+        m.close();
+        run(() => NF.moveSession(ids, date.value, +hr.value, tr.value), `Movida al ${NF.dayLabel(date.value)} a las ${NF.hourLabel(+hr.value)}.`);
+      } })]
     });
   }
   // Entrenadores libres para empezar una sesión a esa hora (en su turno, sin ausencia ni choques)
@@ -521,6 +556,8 @@
       el.replaceChildren(h('p.field-label', null, 'Horario fijo semanal'));
       if (plan === 'grupo') {
         rows = rows.filter(r => r.group);
+        if (!NF.db().groups.length) { el.append(h('p.muted.small', null, 'Aún no hay clases en grupo. Créala en «Grupos y parejas» y añade a este cliente desde «Ver participantes».')); return; }
+        el.append(h('p.muted.small', null, 'Marca sus clases en grupo. También puedes apuntarlo desde «Grupos y parejas» → «Ver participantes».'));
         el.append(h('div.sched-groups', null, NF.db().groups.slice().sort((a, b) => ((a.dow + 6) % 7) - ((b.dow + 6) % 7) || a.h - b.h).map(g => {
           const n = NF.db().clients.filter(x => x.active && (x.schedule || []).some(s => s.group === g.id)).length;
           const id = 'sg-' + g.id;
@@ -875,53 +912,66 @@
     const hr = h('select', { id: 'g-h' }, NF.halfSteps(7, 21).map(x => h('option', { value: x, selected: g.h === x }, NF.hourLabel(x))));
     const tr = h('select', { id: 'g-t' }, NF.TRAINERS.map(t => h('option', { value: t.id, selected: g.trainer === t.id }, t.name)));
     const cap = h('input', { id: 'g-c', type: 'number', min: '2', max: '12', value: g.cap });
-    // Clientes de la clase: los de plan grupo (y quien ya esté apuntado aunque tenga otro plan)
-    const inGroup = c => !isNew && (c.schedule || []).some(x => x.group === g.id);
-    const pool = NF.db().clients.filter(c => c.active && (c.plan === 'grupo' || inGroup(c))).sort((a, b) => a.name.localeCompare(b.name));
+    const m = modal({
+      title: isNew ? 'Nueva clase en grupo' : 'Editar clase en grupo',
+      body: h('div.stack', null,
+        h('div.adm-form.adm-form--grid', null, h('div.span2', null, h('label', { for: 'g-n' }, 'Nombre (opcional)'), name), h('div', null, h('label', { for: 'g-d' }, 'Día'), dow), h('div', null, h('label', { for: 'g-h' }, 'Hora'), hr), h('div', null, h('label', { for: 'g-t' }, 'Entrenador'), tr), h('div', null, h('label', { for: 'g-c' }, 'Plazas'), cap)),
+        h('p.muted.small', null, isNew ? 'Después de crearla podrás añadir a sus participantes.' : 'Si cambias el día, la hora o el entrenador, cambia el horario fijo de todos sus participantes. Para mover solo una semana, hazlo desde la Agenda.')),
+      actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn(isNew ? 'Crear y añadir participantes' : 'Guardar', { noIcon: true, onclick: async () => {
+        const data = { id: g.id, name: name.value.trim(), dow: +dow.value, h: +hr.value, trainer: tr.value, cap: Math.max(2, Math.min(12, +cap.value || 4)) };
+        m.close();
+        const id = await run(async () => {
+          const id = await NF.saveGroup(data);
+          // Si cambia el día, la hora o el entrenador, se pasa a sus participantes
+          if (!isNew && (data.dow !== g.dow || data.h !== g.h || data.trainer !== g.trainer)) {
+            for (const c of NF.db().clients.filter(x => (x.schedule || []).some(y => y.group === id))) {
+              await NF.setSchedule(c.id, c.schedule.map(y => y.group === id ? { dow: data.dow, h: data.h, trainer: data.trainer, group: id } : y));
+            }
+          }
+          return id;
+        }, isNew ? 'Clase creada. Ahora añade a sus participantes.' : 'Clase guardada.');
+        if (isNew && typeof id === 'string') participantsModal(NF.db().groups.find(x => x.id === id) || Object.assign({}, data, { id }));
+      } })]
+    });
+  }
+
+  // Participantes de una clase en grupo: se marcan o desmarcan clientes (también se hace desde la ficha del cliente)
+  function participantsModal(g) {
+    const inGroup = c => (c.schedule || []).some(x => x.group === g.id);
+    const pool = NF.db().clients.filter(c => c.active && (c.plan === 'grupo' || inGroup(c)))
+      .sort((a, b) => (inGroup(b) - inGroup(a)) || a.name.localeCompare(b.name));
     const picked = new Set(pool.filter(inGroup).map(c => c.id));
     const count = h('small.muted');
-    const capNow = () => Math.max(2, Math.min(12, +cap.value || 4));
+    const sync = () => { count.textContent = `${picked.size} de ${g.cap} plazas`; count.classList.toggle('is-error', picked.size > g.cap); };
     const otherGroups = c => (c.schedule || []).filter(x => x.group && x.group !== g.id)
       .map(x => NF.db().groups.find(y => y.id === x.group)).filter(Boolean);
-    const sync = () => {
-      count.textContent = `${picked.size} de ${capNow()} plazas`;
-      count.classList.toggle('is-error', picked.size > capNow());
-    };
     const list = pool.length ? h('div.pick-list', null, pool.map(c => {
       const cb = h('input', { type: 'checkbox', checked: picked.has(c.id) });
       cb.addEventListener('change', () => { cb.checked ? picked.add(c.id) : picked.delete(c.id); sync(); });
       const others = otherGroups(c);
       return h('label.pick', null, cb, h('span', null, c.name,
         h('small', null, others.length ? 'También: ' + others.map(x => `${NF.DAYS[x.dow].slice(0, 3)} ${NF.hourLabel(x.h)}`).join(', ') : (c.sessions ? `${c.sessions} clases al mes` : 'Sin bono'))));
-    })) : h('p.muted.small', null, 'Aún no hay clientes de grupo. Créalos con «Nuevo cliente de grupo».');
-    cap.addEventListener('input', sync);
+    })) : h('p.muted.small', null, 'Aún no hay clientes de grupo.');
     sync();
     const m = modal({
-      title: isNew ? 'Nueva clase en grupo' : 'Editar clase en grupo',
+      title: `Participantes · ${groupTitle(g)}`,
       body: h('div.stack', null,
-        h('div.adm-form.adm-form--grid', null, h('div.span2', null, h('label', { for: 'g-n' }, 'Nombre (opcional)'), name), h('div', null, h('label', { for: 'g-d' }, 'Día'), dow), h('div', null, h('label', { for: 'g-h' }, 'Hora'), hr), h('div', null, h('label', { for: 'g-t' }, 'Entrenador'), tr), h('div', null, h('label', { for: 'g-c' }, 'Plazas'), cap)),
-        h('div.stack.stack--tight', null,
-          h('p.field-label', null, 'Clientes de esta clase ', count),
-          list,
-          h('p.muted.small', null, 'Se añade a su horario fijo semanal y se crean sus sesiones del mes.'))),
-      actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn('Guardar', { noIcon: true, onclick: () => {
-        if (picked.size > capNow()) { toast(`Hay ${picked.size} clientes y ${capNow()} plazas. Quita alguno o sube las plazas.`, 'warn'); return; }
+        h('p', null, `${T(g.trainer).name} · `, count),
+        list,
+        h('p.muted.small', null, 'Al guardar, la clase se añade a su horario fijo (o se quita) y se crean sus sesiones del mes.'),
+        h('div', null, h('button.mini-btn', { type: 'button', onclick: () => { m.close(); clientModal(null, { plan: 'grupo' }); } }, icon('plus'), 'Nuevo cliente de grupo'))),
+      actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn('Guardar participantes', { noIcon: true, onclick: () => {
+        if (picked.size > g.cap) { toast(`Hay ${picked.size} clientes y ${g.cap} plazas. Quita alguno o sube las plazas en «Editar».`, 'warn'); return; }
         m.close();
-        const data = { id: g.id, name: name.value.trim(), dow: +dow.value, h: +hr.value, trainer: tr.value, cap: capNow() };
         run(async () => {
-          const id = await NF.saveGroup(data);
-          // Horario fijo: entra quien está marcado (con el día y la hora nuevos), sale quien no
           for (const c of pool) {
-            const was = (c.schedule || []).some(x => x.group === id);
-            const want = picked.has(c.id);
-            const moved = was && (c.schedule || []).some(x => x.group === id && (x.dow !== data.dow || x.h !== data.h || x.trainer !== data.trainer));
-            if (was === want && !moved) continue;
-            const fresh = NF.client(c.id);
-            const sched = (fresh.schedule || []).filter(x => x.group !== id);
-            if (want) sched.push({ dow: data.dow, h: data.h, trainer: data.trainer, group: id });
+            const was = inGroup(c), want = picked.has(c.id);
+            if (was === want) continue;
+            const sched = (NF.client(c.id).schedule || []).filter(x => x.group !== g.id);
+            if (want) sched.push({ dow: g.dow, h: g.h, trainer: g.trainer, group: g.id });
             await NF.setSchedule(c.id, sched);
           }
-        }, isNew ? 'Clase creada.' : 'Clase guardada.');
+        }, 'Participantes guardados.');
       } })]
     });
   }
@@ -935,7 +985,7 @@
     const members = g => NF.db().clients.filter(c => c.active && (c.schedule || []).some(x => x.group === g.id));
     const groupCard = h('section.card', null,
       h('h2.card__title', null, 'Clases en grupo', h('span.count', null, String(groups.length))),
-      h('p.muted.small', null, 'Clases fijas de cada semana. Elige quién va al crear o editar la clase (o desde la ficha de cada cliente).'),
+      h('p.muted.small', null, 'Clases fijas de cada semana. Crea la clase y luego añade a sus participantes (o apúntalos desde la ficha de cada cliente). Para mover una clase solo un día, tócala en la Agenda.'),
       groups.length ? h('ul.group-list', null, groups.map(g => {
         const who = members(g);
         return h('li', null,
@@ -943,6 +993,7 @@
             h('small', null, `${T(g.trainer).name} · ${who.length}/${g.cap} plazas`),
             h('small', null, who.length ? who.map(c => short(c.name)).join(', ') : 'Nadie apuntado todavía')),
           h('span.btn-row', null,
+            h('button.mini-btn', { type: 'button', onclick: () => participantsModal(g) }, `Ver participantes (${who.length})`),
             h('button.mini-btn', { type: 'button', onclick: () => groupModal(g) }, 'Editar'),
             h('button.mini-btn.mini-btn--danger', { type: 'button', onclick: async () => { if (await confirm('Quitar clase', `Se quita la clase de los ${NF.DAYS[g.dow]} a las ${NF.hourLabel(g.h)} y sale del horario fijo de sus alumnos. Las sesiones ya creadas se mantienen.`, 'Quitar', { danger: true })) run(() => NF.removeGroup(g.id), 'Clase quitada.'); } }, 'Quitar')));
       })) : h('p.muted', null, 'Aún no hay clases en grupo.'),
@@ -955,7 +1006,7 @@
     const week = h('div.week-mini', null, days.map(d => h('div.week-mini__day', null,
       h('strong', null, NF.cap(NF.DAYS[d])),
       groups.filter(g => g.dow === d).length
-        ? groups.filter(g => g.dow === d).map(g => h('button.ev.ev--grupo' + (T(g.trainer).slug ? '.ev--' + T(g.trainer).slug : ''), { type: 'button', onclick: () => groupModal(g) },
+        ? groups.filter(g => g.dow === d).map(g => h('button.ev.ev--grupo' + (T(g.trainer).slug ? '.ev--' + T(g.trainer).slug : ''), { type: 'button', onclick: () => participantsModal(g) },
             h('span.ev__who', null, `${NF.hourLabel(g.h)}${g.name ? ' · ' + g.name : ''}`), h('span.ev__tr', null, `${T(g.trainer).name} · ${members(g).length}/${g.cap}`)))
         : h('small.muted', null, '—'))));
 
