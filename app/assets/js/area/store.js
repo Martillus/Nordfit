@@ -246,15 +246,22 @@ window.NF = (() => {
   const payment = (clientId, month) => mem.payments.find(p => p.client === clientId && p.month === month) || null;
   const bookingsOf = clientId => mem.bookings.filter(b => b.clients.includes(clientId))
     .sort((a, b) => tkey(a.date, a.h).localeCompare(tkey(b.date, b.h)));
-  // Importe del mes de un cliente: su precio por clase × sus clases al mes
+  // Importe del bono: precio por clase × clases al mes. El del mes suma además las clases
+  // extra (las que pasan del bono): precio por clase × el mayor de (bono, clases del mes)
   const monthly = c => Math.round(c.price * c.sessions * 100) / 100;
+  const monthAmount = (c, used) => Math.round(c.price * Math.max(c.sessions, used) * 100) / 100;
   function usage(clientId, month) {
     const c = client(clientId);
     const p = payment(clientId, month);
     const used = mem.bookings.filter(b => b.clients.includes(clientId) && b.date.startsWith(month) && counts(b)).length;
+    const due = monthAmount(c, used);
+    const paid = !!p && p.status === 'paid';
     return {
-      paid: !!p && p.status === 'paid', promised: !!p && p.promised, canBook: true, payment: p,
-      total: c.sessions, used, left: Math.max(0, c.sessions - used), price: monthly(c)
+      paid, promised: !!p && p.promised, canBook: true, payment: p,
+      total: c.sessions, used, left: Math.max(0, c.sessions - used), extra: Math.max(0, used - c.sessions),
+      bono: monthly(c), price: paid ? p.amount : due,
+      // Si pagó y después cogió más clases, lo que falta por cobrar
+      owed: paid ? Math.max(0, Math.round((due - p.amount) * 100) / 100) : 0
     };
   }
   const pendingTo = (date, h, exceptId) => mem.requests.filter(r => r.status === 'pending' && r.id !== exceptId && r.to.date === date && r.to.h === h);
@@ -324,12 +331,12 @@ window.NF = (() => {
   }).eq('id', id)));
   async function addPayment(clientId, month) {
     const c = client(clientId);
-    await save(() => q(sb.from('payments').insert({ client_id: clientId, month: month + '-01', amount: monthly(c) })));
+    await save(() => q(sb.from('payments').insert({ client_id: clientId, month: month + '-01', amount: usage(clientId, month).price })));
     return payment(clientId, month);
   }
   async function ensureMonth(month) {
     const rows = mem.clients.filter(c => c.active && c.since.slice(0, 7) <= month && !payment(c.id, month))
-      .map(c => ({ client_id: c.id, month: month + '-01', amount: monthly(c) }));
+      .map(c => ({ client_id: c.id, month: month + '-01', amount: usage(c.id, month).price }));
     if (!rows.length) return 0;
     await save(() => q(sb.from('payments').upsert(rows, { onConflict: 'client_id,month', ignoreDuplicates: true })));
     return rows.length;
@@ -395,7 +402,9 @@ window.NF = (() => {
   const removeAbsence = id => save(() => q(sb.from('staff_absences').delete().eq('id', id)));
   async function saveGroup(g) {
     const row = { name: g.name || '', weekday: toIsoDow(g.dow), start_hour: g.h, trainer_id: g.trainer, capacity: g.cap };
-    return save(() => g.id ? q(sb.from('class_groups').update(row).eq('id', g.id)) : q(sb.from('class_groups').insert(row)));
+    if (g.id) { await save(() => q(sb.from('class_groups').update(row).eq('id', g.id))); return g.id; }
+    const created = await save(() => q(sb.from('class_groups').insert(row).select('id').single()));
+    return created.id;
   }
   // Quitar un grupo: deja de ofrecerse y sale del horario fijo de sus alumnos; las sesiones ya creadas se mantienen
   const removeGroup = id => save(async () => {
@@ -425,7 +434,7 @@ window.NF = (() => {
   return Object.assign(api, {
     sb, METHODS, init, reload, db, session,
     ymd, ym, parse, addDays, addMonths, at, today, thisMonth, monthName, monthLabel, dayLabel, hourLabel, halfSteps, overlaps, cap, money, initials, DAYS, MONTHS,
-    client, monthly, trainer, closure, isOpen, absences, absencesOn, isAbsent, payment, bookingsOf, usage, groupTaken, trainerBusy, counts,
+    client, monthly, monthAmount, trainer, closure, isOpen, absences, absencesOn, isAbsent, payment, bookingsOf, usage, groupTaken, trainerBusy, counts,
     requestFor, requestsFor, lastReminder, affectedBy, affectedByAbsence, cancelInfo, receiptFor, slots, slotsReady, loadSlots,
     requestChange, cancelRequest, cancel, pay, updateProfile,
     setPayment, addPayment, ensureMonth, ensureMonths, remind, saveClient, deleteClient, setSchedule,

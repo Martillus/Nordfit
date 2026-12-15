@@ -134,6 +134,13 @@
   /* ---------------- Acciones de pago ---------------- */
   /* Editor de pago: marcar pagado en efectivo/transferencia, cambiar la forma
      de pago, la fecha o el importe, o volver a dejarlo pendiente */
+  // «Bono 8 clases + 2 extra = 10 × 40 € = 400 €»
+  function billLine(c, month) {
+    const u = NF.usage(c.id, month);
+    const n = Math.max(u.total, u.used);
+    const parts = u.total ? `Bono ${u.total} clases` + (u.extra ? ` + ${u.extra} extra` : '') : `Sin bono · ${u.used} clases`;
+    return `${NF.PLANS[c.plan].name} · ${parts} = ${n} × ${NF.money(c.price)} = ${NF.money(NF.monthAmount(c, u.used))}`;
+  }
   function editPayment(p, preset = {}) {
     const c = NF.client(p.client);
     const f = {
@@ -161,7 +168,7 @@
     const m = modal({
       title: `${c.name} · ${NF.cap(NF.monthLabel(p.month))}`,
       body: h('div.stack', null,
-        h('p.muted', null, `${NF.PLANS[c.plan].name} · ${c.sessions} clases × ${NF.money(c.price)} = ${NF.money(NF.monthly(c))} al mes`),
+        h('p.muted', null, billLine(c, p.month)),
         h('div.stack.stack--tight', null, h('p.field-label', { id: 'ep-st-l' }, 'Estado'), statusGroup),
         methodWrap,
         paidOnly,
@@ -279,39 +286,57 @@
   async function decide(r, ok) {
     const res = await NF.decideRequest(r.id, ok);
     if (res.error) toast(res.error, 'warn');
-    else toast(ok ? `Cambio aceptado. ${first(NF.client(r.client).name)} lo verá en su área.` : 'Solicitud rechazada.', 'ok');
+    else toast(ok ? `${r.from ? 'Cambio aceptado' : 'Clase aceptada'}. ${first(NF.client(r.client).name)} lo verá en su área.` : 'Solicitud rechazada.', 'ok');
     refresh();
   }
-  function requestRows(list) {
+  // Solicitud de clase (sin sesión de origen): entra en el bono si aún le quedan clases;
+  // si no, es una clase extra y se suma al pago del mes
+  function classInfo(r) {
+    const c = NF.client(r.client);
+    const month = r.to.date.slice(0, 7);
+    const u = NF.usage(c.id, month);
+    const before = NF.db().requests.filter(x => x.status === 'pending' && !x.from && x.client === c.id && x.id !== r.id
+      && x.to.date.startsWith(month) && (x.created || '') < (r.created || '')).length;
+    const extra = u.used + before >= u.total;
+    return extra ? `Clase extra (+${NF.money(c.price)})` : `Dentro del bono (${Math.min(u.total, u.used + before + 1)}/${u.total})`;
+  }
+  const requestText = r => r.from ? `${whenShort(r.from)} → ${whenShort(r.to)}` : `${whenShort(r.to)} · ${classInfo(r)}`;
+  function requestRows(list, tagKind) {
     return h('ul.due-list', null, list.map(r => {
       const c = NF.client(r.client);
       return h('li', null,
-        h('span', null, h('strong', null, c.name),
-          h('small', null, (r.from ? `${whenShort(r.from)} → ${whenShort(r.to)}` : `Recuperar sesión: ${whenShort(r.to)}`) + (isOwner() && r.approver !== me().trainer ? ` · cliente de ${T(r.approver).name}` : '')),
+        h('span', null, h('strong', null, c.name, tagKind ? h('small.req-kind', null, r.from ? ' · Cambio' : ' · Clase') : null),
+          h('small', null, requestText(r) + (isOwner() && r.approver !== me().trainer ? ` · cliente de ${T(r.approver).name}` : '')),
           r.note ? h('small.req-note', null, `«${r.note}»`) : null),
         h('span.due-list__act', null,
           h('button.mini-btn', { type: 'button', onclick: () => decide(r, true) }, icon('check'), 'Aceptar'),
           h('button.mini-btn.mini-btn--danger', { type: 'button', onclick: () => decide(r, false) }, 'Rechazar')));
     }));
   }
-  function requestsCard(limit) {
-    const list = myRequests();
+  // kind: 'change' = cambios de una sesión, 'class' = clases pedidas, sin kind = todas (resúmenes)
+  function requestsCard(limit, kind) {
+    const list = myRequests().filter(r => !kind || (kind === 'change' ? !!r.from : !r.from));
+    const title = kind === 'change' ? 'Solicitudes de cambios' : kind === 'class' ? 'Solicitudes de clases' : 'Solicitudes';
+    const empty = kind === 'change' ? 'No hay cambios pendientes.' : kind === 'class' ? 'No hay clases pedidas pendientes.' : 'No hay solicitudes pendientes.';
     return h('section.card', null,
-      h('h2.card__title', null, 'Solicitudes de cambio', list.length ? h('span.count', null, String(list.length)) : null),
-      list.length ? requestRows(limit ? list.slice(0, limit) : list) : h('p.muted', null, 'No hay solicitudes pendientes.'),
+      h('h2.card__title', null, title, list.length ? h('span.count', null, String(list.length)) : null),
+      kind === 'class' ? h('p.muted.small', null, 'Clases que piden los clientes además de su horario fijo. Si ya han usado su bono, la clase se suma a su pago del mes (precio por clase).') : null,
+      kind === 'change' ? h('p.muted.small', null, 'Mover una sesión de su horario fijo a otro día u hora.') : null,
+      list.length ? requestRows(limit ? list.slice(0, limit) : list, !kind) : h('p.muted', null, empty),
       limit && list.length > limit ? h('button.mini-btn', { type: 'button', onclick: () => go('solicitudes') }, `Ver las ${list.length}`) : null);
   }
   views.solicitudes = () => {
     const done = NF.db().requests.filter(r => (r.status === 'accepted' || r.status === 'rejected') && (isOwner() || r.approver === me().trainer))
       .sort((a, b) => (b.decidedAt || '').localeCompare(a.decidedAt || '')).slice(0, 8);
     return h('div.view', null,
-      head('Solicitudes', 'de cambio', h('span.muted', null, isOwner() ? 'De todos los clientes' : 'De tus clientes')),
-      h('p.muted', null, 'Cuando un cliente no puede ir a una sesión de su horario fijo, pide otro hueco. Al aceptar, la sesión se mueve y el cliente lo ve en su área. Si rechazas, mantiene su sesión original.'),
+      head('Solicitudes', '', h('span.muted', null, isOwner() ? 'De todos los clientes' : 'De tus clientes')),
+      h('p.muted', null, 'Al aceptar, el cliente lo ve en su área. En un cambio, si rechazas, mantiene su sesión original.'),
       h('div.adm-cols', null,
-        requestsCard(0),
+        requestsCard(0, 'change'),
+        requestsCard(0, 'class'),
         h('section.card', null, h('h2.card__title', null, 'Últimas decisiones'),
           done.length ? h('ul.due-list', null, done.map(r => h('li', null,
-            h('span', null, h('strong', null, NF.client(r.client).name), h('small', null, r.from ? `${whenShort(r.from)} → ${whenShort(r.to)}` : `Recuperar: ${whenShort(r.to)}`)),
+            h('span', null, h('strong', null, NF.client(r.client).name), h('small', null, r.from ? `Cambio: ${whenShort(r.from)} → ${whenShort(r.to)}` : `Clase: ${whenShort(r.to)}`)),
             r.status === 'accepted' ? status('paid', 'Aceptada') : status('off', 'Rechazada')))) : h('p.muted', null, 'Aún no hay decisiones.'))));
   };
 
@@ -443,7 +468,7 @@
     const m = modal({
       title: `Reservar · ${NF.dayLabel(date)}`,
       body: h('div.adm-form', null, h('label', { for: 'add-h' }, 'Hora'), tm, who, sel, trainerWrap,
-        h('p.muted.small', null, 'La sesión se descuenta del bono del cliente. Para parejas se reserva para los dos.')),
+        h('p.muted.small', null, 'La sesión se descuenta del bono del cliente; si ya lo ha usado, se cobra aparte como clase extra. Para parejas se reserva para los dos.')),
       actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn('Reservar', { noIcon: true, onclick: async () => {
         const grp = groupAt(f.h);
         if (!sel.value) { toast(grp ? 'No hay clientes de grupo activos.' : 'No hay clientes activos.', 'warn'); return; }
@@ -452,7 +477,7 @@
         const u = NF.usage(c.id, date.slice(0, 7));
         const trainerId = grp ? grp.trainer : tsel.value;
         m.close();
-        if (u.left <= 0 && !(await confirm('Bono completo', `${first(c.name)} ya ha usado sus ${u.total} sesiones del mes. ¿Reservar igualmente?`, 'Reservar igualmente'))) return;
+        if (u.left <= 0 && !(await confirm('Clase extra', `${first(c.name)} ya ha usado ${u.total ? `sus ${u.total} clases del bono` : 'su bono (no tiene)'} este mes. Esta clase se suma a su pago: +${NF.money(c.price)}.`, 'Reservar clase extra'))) return;
         run(() => NF.adminBook(c.id, date, f.h, trainerId), 'Sesión reservada.');
       } })]
     });
@@ -472,10 +497,10 @@
       const u = NF.usage(c.id, cur);
       return h('tr', { class: c.active ? '' : 'is-muted' },
         h('th', { scope: 'row' }, h('button.row-link', { type: 'button', onclick: () => clientModal(c) }, c.name), c.access ? null : h('small', null, ' · sin acceso'), c.active ? null : h('small', null, ' · de baja')),
-        h('td', null, NF.PLANS[c.plan].short, h('small.cell-note', null, `${NF.money(c.price)}/clase · ${c.sessions} al mes`)),
+        h('td', null, NF.PLANS[c.plan].short, h('small.cell-note', null, `${NF.money(c.price)}/clase · ${c.sessions ? c.sessions + ' al mes' : 'sin bono'}`)),
         h('td', null, c.plan === 'grupo' ? '—' : T(c.trainer).name),
         h('td', null, c.active ? h('button.status-btn', { type: 'button', title: 'Cambiar el pago de este mes', onclick: () => editMonth(c.id, cur, u.paid ? {} : { status: 'paid' }) }, payStatus(u.payment)) : '—'),
-        h('td.num', null, c.active ? `${u.used}/${u.total}` : '—'),
+        h('td.num', null, c.active ? (u.extra ? `${u.used}/${u.total} (+${u.extra})` : `${u.used}/${u.total}`) : '—'),
         h('td', null, NF.METHODS[c.method]),
         h('td', null, tel(c)));
     });
@@ -574,7 +599,7 @@
       h('p.muted.small', null, 'El precio de cada plan se puede cambiar para este cliente (por ejemplo, si le cobras menos).'));
 
     // Clases al mes (su bono)
-    const BONOS = [4, 8, 12, 16];
+    const BONOS = [0, 4, 8, 12, 16];
     const other = h('input', { type: 'number', min: '1', max: '40', step: '1', inputmode: 'numeric', 'aria-label': 'Otro número de clases al mes',
       value: BONOS.includes(st.sessions) ? '' : st.sessions, placeholder: 'Otro', oninput: () => {
         const n = Math.round(+other.value);
@@ -584,13 +609,15 @@
     const sesBox = h('div.span2', null, h('p.field-label', { id: 'cf-ses-l' }, 'Clases al mes'),
       h('div.ses-row', null,
         h('div.choices.choices--dark', { role: 'radiogroup', 'aria-labelledby': 'cf-ses-l' },
-          BONOS.map(n => radio('cf-ses', n, String(n), st.sessions === n, () => { st.sessions = n; other.value = ''; updateTotal(); }))),
+          BONOS.map(n => radio('cf-ses', n, n ? String(n) : 'Sin bono', st.sessions === n, () => { st.sessions = n; other.value = ''; updateTotal(); }))),
         other),
       total);
     const priceOf = () => Math.round(Number(prices[st.plan].value) * 100) / 100;
     function updateTotal() {
       const p = priceOf();
-      total.textContent = Number.isFinite(p) && p >= 0 ? `Total al mes: ${NF.money(Math.round(p * st.sessions * 100) / 100)} (${st.sessions} clases × ${NF.money(p)})` : 'Escribe un precio válido.';
+      total.textContent = !(Number.isFinite(p) && p >= 0) ? 'Escribe un precio válido.'
+        : st.sessions ? `Bono al mes: ${NF.money(Math.round(p * st.sessions * 100) / 100)} (${st.sessions} clases × ${NF.money(p)}). Si coge más clases, cada una se suma a ${NF.money(p)}.`
+        : `Sin bono: paga ${NF.money(p)} por cada clase que coja en el mes.`;
     }
 
     f.append(...[
@@ -848,12 +875,53 @@
     const hr = h('select', { id: 'g-h' }, NF.halfSteps(7, 21).map(x => h('option', { value: x, selected: g.h === x }, NF.hourLabel(x))));
     const tr = h('select', { id: 'g-t' }, NF.TRAINERS.map(t => h('option', { value: t.id, selected: g.trainer === t.id }, t.name)));
     const cap = h('input', { id: 'g-c', type: 'number', min: '2', max: '12', value: g.cap });
+    // Clientes de la clase: los de plan grupo (y quien ya esté apuntado aunque tenga otro plan)
+    const inGroup = c => !isNew && (c.schedule || []).some(x => x.group === g.id);
+    const pool = NF.db().clients.filter(c => c.active && (c.plan === 'grupo' || inGroup(c))).sort((a, b) => a.name.localeCompare(b.name));
+    const picked = new Set(pool.filter(inGroup).map(c => c.id));
+    const count = h('small.muted');
+    const capNow = () => Math.max(2, Math.min(12, +cap.value || 4));
+    const otherGroups = c => (c.schedule || []).filter(x => x.group && x.group !== g.id)
+      .map(x => NF.db().groups.find(y => y.id === x.group)).filter(Boolean);
+    const sync = () => {
+      count.textContent = `${picked.size} de ${capNow()} plazas`;
+      count.classList.toggle('is-error', picked.size > capNow());
+    };
+    const list = pool.length ? h('div.pick-list', null, pool.map(c => {
+      const cb = h('input', { type: 'checkbox', checked: picked.has(c.id) });
+      cb.addEventListener('change', () => { cb.checked ? picked.add(c.id) : picked.delete(c.id); sync(); });
+      const others = otherGroups(c);
+      return h('label.pick', null, cb, h('span', null, c.name,
+        h('small', null, others.length ? 'También: ' + others.map(x => `${NF.DAYS[x.dow].slice(0, 3)} ${NF.hourLabel(x.h)}`).join(', ') : (c.sessions ? `${c.sessions} clases al mes` : 'Sin bono'))));
+    })) : h('p.muted.small', null, 'Aún no hay clientes de grupo. Créalos con «Nuevo cliente de grupo».');
+    cap.addEventListener('input', sync);
+    sync();
     const m = modal({
       title: isNew ? 'Nueva clase en grupo' : 'Editar clase en grupo',
-      body: h('div.adm-form.adm-form--grid', null, h('div.span2', null, h('label', { for: 'g-n' }, 'Nombre (opcional)'), name), h('div', null, h('label', { for: 'g-d' }, 'Día'), dow), h('div', null, h('label', { for: 'g-h' }, 'Hora'), hr), h('div', null, h('label', { for: 'g-t' }, 'Entrenador'), tr), h('div', null, h('label', { for: 'g-c' }, 'Plazas'), cap)),
+      body: h('div.stack', null,
+        h('div.adm-form.adm-form--grid', null, h('div.span2', null, h('label', { for: 'g-n' }, 'Nombre (opcional)'), name), h('div', null, h('label', { for: 'g-d' }, 'Día'), dow), h('div', null, h('label', { for: 'g-h' }, 'Hora'), hr), h('div', null, h('label', { for: 'g-t' }, 'Entrenador'), tr), h('div', null, h('label', { for: 'g-c' }, 'Plazas'), cap)),
+        h('div.stack.stack--tight', null,
+          h('p.field-label', null, 'Clientes de esta clase ', count),
+          list,
+          h('p.muted.small', null, 'Se añade a su horario fijo semanal y se crean sus sesiones del mes.'))),
       actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn('Guardar', { noIcon: true, onclick: () => {
+        if (picked.size > capNow()) { toast(`Hay ${picked.size} clientes y ${capNow()} plazas. Quita alguno o sube las plazas.`, 'warn'); return; }
         m.close();
-        run(() => NF.saveGroup({ id: g.id, name: name.value.trim(), dow: +dow.value, h: +hr.value, trainer: tr.value, cap: Math.max(2, Math.min(12, +cap.value || 4)) }), 'Grupo guardado.');
+        const data = { id: g.id, name: name.value.trim(), dow: +dow.value, h: +hr.value, trainer: tr.value, cap: capNow() };
+        run(async () => {
+          const id = await NF.saveGroup(data);
+          // Horario fijo: entra quien está marcado (con el día y la hora nuevos), sale quien no
+          for (const c of pool) {
+            const was = (c.schedule || []).some(x => x.group === id);
+            const want = picked.has(c.id);
+            const moved = was && (c.schedule || []).some(x => x.group === id && (x.dow !== data.dow || x.h !== data.h || x.trainer !== data.trainer));
+            if (was === want && !moved) continue;
+            const fresh = NF.client(c.id);
+            const sched = (fresh.schedule || []).filter(x => x.group !== id);
+            if (want) sched.push({ dow: data.dow, h: data.h, trainer: data.trainer, group: id });
+            await NF.setSchedule(c.id, sched);
+          }
+        }, isNew ? 'Clase creada.' : 'Clase guardada.');
       } })]
     });
   }
@@ -867,7 +935,7 @@
     const members = g => NF.db().clients.filter(c => c.active && (c.schedule || []).some(x => x.group === g.id));
     const groupCard = h('section.card', null,
       h('h2.card__title', null, 'Clases en grupo', h('span.count', null, String(groups.length))),
-      h('p.muted.small', null, 'Clases fijas de cada semana. Los clientes de grupo se apuntan desde su ficha («Horario fijo semanal»).'),
+      h('p.muted.small', null, 'Clases fijas de cada semana. Elige quién va al crear o editar la clase (o desde la ficha de cada cliente).'),
       groups.length ? h('ul.group-list', null, groups.map(g => {
         const who = members(g);
         return h('li', null,

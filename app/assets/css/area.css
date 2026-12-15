@@ -481,7 +481,7 @@ body:has(.mbar) .toast { bottom: 96px; }
 
 /* Mi horario: horario fijo, solicitudes y sesiones del día */
 .fixed-row { display: grid; gap: 16px; }
-@media (min-width: 900px) { .fixed-row { grid-template-columns: 1fr 1.2fr; } }
+@media (min-width: 900px) { .fixed-row { grid-template-columns: 1fr 1.2fr 1fr; } }
 .fixed { padding: 20px 22px; border-radius: 10px; background: var(--card-l); box-shadow: inset 0 0 0 1px var(--line-light); display: grid; gap: 12px; align-content: start; }
 .fixed h3 { margin: 0; font-family: var(--f-display); font-size: 1rem; }
 .fixed__list, .req-list, .day-sess { list-style: none; margin: 0; padding: 0; display: grid; }
@@ -553,3 +553,15 @@ body:has(.mbar) .toast { bottom: 96px; }
 .week-mini { display: grid; grid-template-columns: repeat(6, minmax(120px, 1fr)); gap: 10px; overflow-x: auto; }
 .week-mini__day { display: grid; align-content: start; gap: 6px; }
 .week-mini__day > strong { font-family: var(--f-display); font-size: .8rem; color: var(--steel); }
+
+/* Clase en grupo: elegir sus clientes */
+.pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; max-height: 260px; overflow: auto; padding: 2px; }
+.pick { display: flex; gap: 10px; align-items: flex-start; padding: 9px 11px; border: 1px solid var(--line-dark); border-radius: 10px; cursor: pointer; }
+.pick:has(input:checked) { border-color: var(--due-d); background: rgba(255,255,255,.04); }
+.pick input { margin-top: 3px; accent-color: var(--due-d); }
+.pick span { display: grid; gap: 2px; font-weight: 600; }
+.pick small { font-weight: 400; color: var(--steel); font-size: .78rem; }
+.field-label small.is-error { color: #c46a5a; }
+.req-kind { font-weight: 500; color: var(--steel); }
+/* Área de cliente: clases extra */
+.extra-note { margin: 6px 0 0; font-size: .82rem; color: var(--steel); }
