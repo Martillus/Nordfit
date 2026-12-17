@@ -28,4 +28,7 @@ for (const dir of [out, path.join(out, 'demo', 'web')]) {
     fs.writeFileSync(file, html);
   }
 }
+// Cloudflare Pages: mismas rutas que vercel.json (/admin y /demo ya funcionan solos)
+fs.writeFileSync(path.join(out, '_redirects'), '/web /demo/web/index.html 301\n/web/* /demo/web/:splat 301\n');
+fs.writeFileSync(path.join(out, '_headers'), '/*\n  Cache-Control: public, max-age=0, must-revalidate\n');
 console.log('✓ dist/ listo');
