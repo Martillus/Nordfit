@@ -44,14 +44,14 @@ function head(meta) {
 <meta name="theme-color" content="#0d121a">
 <meta property="og:title" content="${meta.title}">
 <meta property="og:description" content="${meta.desc}">
-<meta property="og:image" content="assets/img/fotos/sala-logo-panoramica.jpg">
+<meta property="og:image" content="https://nordfit.es/assets/img/fotos/sala-logo-panoramica.jpg">
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Montserrat:wght@200;300;600;700;800;900&display=swap">
 <link rel="stylesheet" href="assets/css/styles.css">
 <link rel="stylesheet" href="assets/css/pages.css">${meta.css ? `\n<link rel="stylesheet" href="assets/css/${meta.css}">` : ''}
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"ExerciseGym","name":"Nordfit","description":"Estudio boutique de entrenamiento personal en Chamartín, Madrid.","telephone":"+34 687 38 69 17","address":{"@type":"PostalAddress","streetAddress":"C. de San Nazario, 1","addressLocality":"Madrid","postalCode":"28002","addressRegion":"Madrid","addressCountry":"ES"},"aggregateRating":{"@type":"AggregateRating","ratingValue":"5.0","reviewCount":"80"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"ExerciseGym","name":"Nordfit","url":"https://nordfit.es","description":"Estudio boutique de entrenamiento personal en Chamartín, Madrid.","telephone":"+34 687 38 69 17","address":{"@type":"PostalAddress","streetAddress":"C. de San Nazario, 1","addressLocality":"Madrid","postalCode":"28002","addressRegion":"Madrid","addressCountry":"ES"},"aggregateRating":{"@type":"AggregateRating","ratingValue":"5.0","reviewCount":"80"}}</script>
 </head>
 <body data-page="${meta.key}">
 <a class="sr-only" href="#main">Saltar al contenido</a>`;
