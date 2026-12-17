@@ -343,7 +343,19 @@ window.NF = (() => {
   }
   // Mantenimiento: sesiones del mes actual y del siguiente y cargos del mes (también lo hace la tarea diaria)
   const ensureMonths = () => save(() => rpc('ensure_months'));
-  const remind = (clientId, month) => save(() => q(sb.from('payment_reminders').insert({ client_id: clientId, month: month + '-01', sent_by: me.trainer })));
+  // Emails (función «notify» de Supabase, envía desde el Gmail del estudio)
+  async function notify(body) {
+    const { data, error } = await sb.functions.invoke('notify', { body });
+    if (error) {
+      let msg = error.message;
+      try { const j = await error.context.json(); msg = j.error || msg; } catch (e) { /* sin detalle */ }
+      throw new Error(msg);
+    }
+    if (data && data.error) throw new Error(data.error);
+    return data;
+  }
+  // Recordatorio de pago por email al cliente (queda apuntado en payment_reminders)
+  const remind = (clientId, month) => save(() => notify({ type: 'payment_reminder', client: clientId, month }));
 
   // Clientes
   async function saveClient(f) {
@@ -418,10 +430,12 @@ window.NF = (() => {
   async function requestChange(clientId, bookingId, to, note) {
     try {
       const c = client(clientId);
-      await save(() => rpc('request_change', {
+      const id = await save(() => rpc('request_change', {
         p_booking: bookingId, p_date: to.date, p_hour: to.h,
         p_trainer: api.PLANS[c.plan].isGroup ? null : to.trainer, p_note: note || ''
       }));
+      // Aviso por email al estudio; si falla, la solicitud ya está hecha igualmente
+      if (id) notify({ type: 'request', request: id }).catch(e => console.warn('Aviso por email no enviado:', e.message));
       return { ok: true };
     } catch (e) { return { error: e.message }; }
   }

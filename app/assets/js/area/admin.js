@@ -121,9 +121,7 @@
   const head = (title, thin, ...extra) => h('header.adm-head', null, h('h1.display.h-sm', null, title, ' ', h('span.thin', null, thin)), h('div.adm-head__tools', null, extra));
   const tile = (label, value, sub, cls = '') => h('div.tile' + cls, null, h('span.tile__label', null, label), h('strong.tile__value', null, value), sub ? h('span.tile__sub', null, sub) : null);
   const clientNames = b => b.clients.map(id => NF.client(id)).filter(Boolean).map(c => c.name);
-  const waLink = (c, text) => `https://wa.me/34${c.phone.replace(/\D/g, '').slice(-9)}?text=${encodeURIComponent(text)}`;
   const tel = c => c.phone ? h('a.u-line', { href: 'tel:+34' + c.phone.replace(/\D/g, '').slice(-9) }, c.phone) : h('span.muted', null, 'sin teléfono');
-  const reminderText = (c, p) => `Hola ${first(c.name)}, te recordamos que el bono de ${NF.monthName(p.month)} (${NF.money(p.amount)}) está pendiente de pago. Puedes pagarlo desde tu área de cliente en la web o en el estudio. ¡Gracias! — Nordfit`;
   function weekDays(start) { const out = []; for (let i = 0; i < 6; i++) out.push(NF.ymd(NF.addDays(start, i))); return out; }
   function payStatus(p) {
     if (!p) return status('off', 'Sin cargo');
@@ -192,16 +190,21 @@
   const paidBtn = p => h('button.mini-btn', { type: 'button', onclick: () => editPayment(p, { status: 'paid' }) }, icon('check'), 'Pagado');
   const editBtn = p => h('button.mini-btn', { type: 'button', onclick: () => editPayment(p) }, 'Editar');
 
+  // Recordatorio de pago por email (lo envía el sistema desde el correo del estudio)
   function remindBtn(p) {
     const c = NF.client(p.client);
-    if (!c.phone) return h('button.mini-btn', { type: 'button', disabled: true, title: 'Añade su teléfono en la ficha del cliente' }, icon('wa'), 'Sin teléfono');
+    if (!c.email) return h('button.mini-btn', { type: 'button', disabled: true, title: 'Este cliente no tiene email' }, icon('mail'), 'Sin email');
     const last = NF.lastReminder(c.id, p.month);
-    return h('a.mini-btn', {
-      href: waLink(c, reminderText(c, p)), target: '_blank', rel: 'noopener',
-      title: last ? 'Último recordatorio: ' + new Date(last).toLocaleDateString('es-ES') : 'Abrir WhatsApp con el mensaje escrito',
-      onclick: () => { run(() => NF.remind(c.id, p.month)); }
-    }, icon('wa'), last ? 'Recordar otra vez' : 'Recordar');
+    return h('button.mini-btn', {
+      type: 'button',
+      title: last ? 'Último recordatorio: ' + new Date(last).toLocaleDateString('es-ES') : `Enviar un email a ${c.email}`,
+      onclick: async () => {
+        if (!(await confirm('Recordar por mail', `Se enviará un email a ${c.email} recordando que el pago de ${NF.monthName(p.month)} (${NF.money(p.amount)}) está pendiente, con los datos para pagar.`, 'Enviar email'))) return;
+        run(() => NF.remind(c.id, p.month), `Recordatorio enviado a ${first(c.name)}.`);
+      }
+    }, icon('mail'), last ? 'Recordar otra vez' : 'Recordar por mail');
   }
+
 
   /* ---------------- Vistas ---------------- */
   const views = {};
