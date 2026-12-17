@@ -661,7 +661,7 @@
       accessBox,
       h('div', null, inp('name', 'Nombre y apellidos', { required: true })),
       emailWrap,
-      h('div', null, inp('phone', 'Teléfono', { type: 'tel' })),
+      h('div', null, inp('phone', 'Teléfono (opcional)', { type: 'tel' })),
       h('div', null, sel('trainer', 'Entrenador', NF.TRAINERS.map(t => [t.id, t.name]))),
       h('div', null, sel('method', 'Suele pagar con', Object.entries(NF.METHODS))),
       partnerField(),
@@ -677,7 +677,6 @@
     function syncAccess() {
       emailWrap.hidden = !st.access;
       f.email.required = st.access;
-      f.phone.required = st.access;
       accessHelp.textContent = st.access
         ? 'Entra en su área con su email: ve sus sesiones, pide cambios y avisa de sus pagos.'
         : 'Para quien no va a usar la web (por ejemplo, personas mayores). No necesita email: lo gestionas tú desde el panel y su horario fijo bloquea esas horas en la agenda.';
