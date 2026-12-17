@@ -34,6 +34,12 @@
       document.querySelectorAll('[data-account-text]').forEach(t => { t.textContent = 'Tu cuenta'; });
     }
   } catch (e) { /* sin almacenamiento: se queda el botón de reserva */ }
+  // Al volver atrás (página guardada en caché) o al entrar/salir en otra pestaña,
+  // si la sesión ha cambiado se recarga para que el botón sea el correcto
+  const signedNow = () => { try { const w = JSON.parse(localStorage.getItem('nf-who') || 'null'); return !!localStorage.getItem('nf-auth') && (!w || w.role === 'client'); } catch (e) { return false; } };
+  const recheck = () => { if (signedNow() !== html.classList.contains('is-in')) window.location.reload(); };
+  window.addEventListener('pageshow', ev => { if (ev.persisted) recheck(); });
+  window.addEventListener('storage', ev => { if (ev.key === 'nf-auth' || ev.key === 'nf-who') recheck(); });
 
   if (!hasGSAP) { document.querySelector('.loader')?.remove(); return; }
   const { gsap } = window;
