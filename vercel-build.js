@@ -30,5 +30,18 @@ for (const dir of [out, path.join(out, 'demo', 'web')]) {
 }
 // Cloudflare Pages: mismas rutas que vercel.json (/admin y /demo ya funcionan solos)
 fs.writeFileSync(path.join(out, '_redirects'), '/web /demo/web/index.html 301\n/web/* /demo/web/:splat 301\n');
-fs.writeFileSync(path.join(out, '_headers'), '/*\n  Cache-Control: public, max-age=0, must-revalidate\n');
+// Cabeceras de seguridad para toda la web (CSP, anti-clickjacking, HSTS...),
+// además de la caché. Los orígenes de script-src/style-src/font-src/connect-src
+// son justo los que usa la web: GSAP y Lenis por CDN, Google Fonts y Supabase
+// (para el área de clientes). Si en el futuro se añade un recurso externo
+// nuevo (otro CDN, otra API), hay que añadir aquí su origen o el navegador lo bloqueará.
+fs.writeFileSync(path.join(out, '_headers'), `/*
+  Cache-Control: public, max-age=0, must-revalidate
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+  Permissions-Policy: geolocation=(), camera=(), microphone=(), payment=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://tehxpaqkrimskaorerys.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
+`);
 console.log('✓ dist/ listo');
