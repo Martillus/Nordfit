@@ -16,7 +16,7 @@
      Con sesión de cliente, "Reserva tus clases" pasa a ser "Tu cuenta" con sus iniciales.
      store.js guarda quién es (nf-who) al entrar; la sesión en sí la guarda Supabase (nf-auth).
      Si hay sesión pero aún no se sabe quién es, también se muestra "Tu cuenta" */
-  const applyAccount = () => { try {
+  try {
     const ses = JSON.parse(localStorage.getItem('nf-who') || 'null');
     const signedIn = !!localStorage.getItem('nf-auth');
     if (signedIn && (!ses || ses.role === 'client')) {
@@ -33,16 +33,13 @@
       document.querySelectorAll('[data-account-link]').forEach(a => { a.href = 'cuenta.html'; a.dataset.label = 'Tu cuenta'; });
       document.querySelectorAll('[data-account-text]').forEach(t => { t.textContent = 'Tu cuenta'; });
     }
-  } catch (e) { /* sin almacenamiento: se queda el botón de reserva */ } };
-  applyAccount();
+  } catch (e) { /* sin almacenamiento: se queda el botón de reserva */ }
   // Al volver atrás (página guardada en caché) o al entrar/salir en otra pestaña,
   // si la sesión ha cambiado se recarga para que el botón sea el correcto
   const signedNow = () => { try { const w = JSON.parse(localStorage.getItem('nf-who') || 'null'); return !!localStorage.getItem('nf-auth') && (!w || w.role === 'client'); } catch (e) { return false; } };
   const recheck = () => { if (signedNow() !== html.classList.contains('is-in')) window.location.reload(); };
   window.addEventListener('pageshow', ev => { if (ev.persisted) recheck(); });
   window.addEventListener('storage', ev => { if (ev.key === 'nf-auth' || ev.key === 'nf-who') recheck(); });
-  // Al entrar con el enlace del email la sesión se guarda después de cargar la página: se actualiza al momento
-  window.addEventListener('nf-session', applyAccount);
 
   if (!hasGSAP) { document.querySelector('.loader')?.remove(); return; }
   const { gsap } = window;

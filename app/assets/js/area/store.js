@@ -188,7 +188,6 @@ window.NF = (() => {
     try {
       if (me) localStorage.setItem('nf-who', JSON.stringify({ role: me.kind === 'client' ? 'client' : 'staff', initials: me.initials }));
       else localStorage.removeItem('nf-who');
-      window.dispatchEvent(new Event('nf-session'));
     } catch (e) { /* sin almacenamiento */ }
     if (me) await load();
     return me;
