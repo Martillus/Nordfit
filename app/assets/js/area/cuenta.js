@@ -107,10 +107,6 @@
   function myBookingsOn(date) {
     return NF.bookingsOf(me().id).filter(b => b.date === date && NF.counts(b));
   }
-  // Clases pedidas aún sin respuesta en un mes (para saber si la siguiente ya es extra)
-  const pendingClasses = month => NF.db().requests.filter(r => r.client === me().id && r.status === 'pending' && !r.from && r.to.date.startsWith(month)).length;
-  // Clases del bono que quedan en el mes contando las ya pedidas
-  const bonoLeft = month => Math.max(0, NF.usage(me().id, month).left - pendingClasses(month));
   function renderMobileBar() { document.querySelector('.mbar')?.remove(); }
 
   function startChange(bookingId) {
@@ -181,11 +177,9 @@
             h('button.link-btn', { type: 'button', onclick: () => startChange(null) }, 'Pedir recuperación'))) : null),
         h('section.fixed', null,
           h('h3', null, '¿Quieres venir más?'),
-          h('p.fixed__note', null, bonoLeft(state.month) > 0
-            ? `Te ${bonoLeft(state.month) > 1 ? 'quedan' : 'queda'} ${bonoLeft(state.month)} ${bonoLeft(state.month) > 1 ? 'clases' : 'clase'} del bono en ${NF.monthName(state.month)}. Puedes pedir clases además de tu horario.`
-            : `Pide las clases que quieras. ${c.sessions ? 'Ya has usado tu bono de este mes, así que cada' : 'Cada'} clase se suma a tu pago del mes: ${NF.money(c.price)}.`),
+          h('p.fixed__note', null, `Pide las clases que quieras además de tu horario. Cada clase se suma a tu pago del mes: ${NF.money(c.price)}.`),
           h('button.btn.btn--dark', { type: 'button', style: 'justify-self:start', onclick: () => startChange(null) }, 'Pedir una clase'),
-          h('p.extra-note', null, 'Tu entrenador la confirma. A final de mes pagas tu bono más las clases extra que hayas hecho.')));
+          h('p.extra-note', null, 'Tu entrenador la confirma. A final de mes pagas las clases que hayas hecho.')));
     }
 
     // Calendario
@@ -293,17 +287,16 @@
   function requestModal(s) {
     const c = me();
     const moving = state.changing !== 'recover' ? bookingById(state.changing) : null;
-    const isExtra = !moving && bonoLeft(s.date.slice(0, 7)) <= 0;
     const who = T(moving ? moving.trainer : s.trainer).name;
     const note = h('textarea', { id: 'rq-note', rows: '2', maxlength: '140', placeholder: 'Opcional: el motivo, por si ayuda' });
     const m = modal({
-      title: moving ? 'Pedir cambio de sesión' : isExtra ? 'Pedir clase extra' : 'Pedir clase',
+      title: moving ? 'Pedir cambio de sesión' : 'Pedir clase',
       body: h('div.stack', null,
         h('dl.change', null,
           moving ? h('div', null, h('dt', null, 'Sesión actual'), h('dd', null, NF.cap(when(moving.date, moving.h)))) : null,
           h('div', null, h('dt', null, moving ? 'Nueva' : 'Sesión'), h('dd', null, NF.cap(when(s.date, s.h)), ` · ${T(s.trainer).name}`))),
         h('div.adm-form', null, h('label', { for: 'rq-note' }, `Mensaje para ${who}`), note),
-        isExtra ? h('div.notice.notice--warn', null, icon('alert'), h('p', null, `Esta clase va fuera de tu bono: si te la confirman, se suma ${NF.money(c.price)} a tu pago de ${NF.monthName(s.date.slice(0, 7))}.`)) : null,
+        !moving ? h('div.notice.notice--warn', null, icon('alert'), h('p', null, `Si te la confirman, se suma ${NF.money(c.price)} a tu pago de ${NF.monthName(s.date.slice(0, 7))}.`)) : null,
         h('p.muted.small', null, moving ? `${who} recibirá la solicitud en su panel. Hasta que la acepte, tu sesión sigue como estaba.` : `${who} recibirá la solicitud en su panel y te la confirmará.`)),
       actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Volver'), btn('Enviar solicitud', { cls: 'btn--dark', noIcon: true, onclick: async () => {
         m.close();
@@ -337,7 +330,7 @@
       const body = h('div.pay', null,
         h('div.pay__sum', null,
           h('div', null, h('span', null, u.total ? `Bono ${plan().name}` : plan().name),
-            h('small', null, `${NF.cap(NF.monthLabel(month))} · ` + (u.extra ? `${u.total} del bono + ${u.extra} extra = ${u.used}` : `${Math.max(u.total, u.used)}`) + ` clases × ${NF.money(c.price)}`)),
+            h('small', null, `${NF.cap(NF.monthLabel(month))} · ` + `${u.used} clases × ${NF.money(c.price)}`)),
           h('strong', null, NF.money(u.price))),
         h('section.pay-way', null,
           h('h3.pay-way__t', null, h('span', null, '1'), 'Bizum'),
@@ -434,8 +427,8 @@
         h('div.bill__top', null, h('span.kicker', null, m === cur ? 'Este mes' : 'Próximo mes'), st),
         h('h3.display', null, NF.monthName(m)),
         h('p.bill__amt', null, h('b', null, u.price), h('span', null, ' € · ' + plan().name)),
-        h('p.extra-note', null, u.total ? `Bono: ${u.total} clases × ${NF.money(c.price)}` + (u.extra ? ` + ${u.extra} ${u.extra > 1 ? 'clases extra' : 'clase extra'}` : '') : `${u.used} clases × ${NF.money(c.price)}`),
-        u.owed ? h('p.extra-note', null, `Clases extra después de pagar: ${NF.money(u.owed)} pendiente.`) : null,
+        h('p.extra-note', null, `${u.used} ${u.used === 1 ? 'clase' : 'clases'} × ${NF.money(c.price)}`),
+        u.owed ? h('p.extra-note', null, `Clases después de pagar: ${NF.money(u.owed)} pendiente.`) : null,
         u.paid ? null : btn(u.promised ? 'Ver datos de pago' : 'Pagar el mes', { cls: 'btn--dark', onclick: async () => { if (await payModal(m)) renderAll(); } }));
     });
     const row = p => h('tr', null,
@@ -491,7 +484,7 @@
         form,
         h('aside.datos__plan', null,
           h('h3', null, 'Tu plan'),
-          h('p', null, h('strong', null, plan().name), me().sessions ? ` · bono de ${me().sessions} clases al mes · ${NF.money(me().price)} por clase · ${NF.money(NF.monthly(me()))} al mes. Las clases extra se suman a ${NF.money(me().price)} cada una.` : ` · sin bono · ${NF.money(me().price)} por cada clase que hagas`),
+          h('p', null, h('strong', null, plan().name), me().sessions ? ` · bono de ${me().sessions} clases al mes · ${NF.money(me().price)} por clase · ${NF.money(NF.monthly(me()))} al mes. Pagas las clases que hagas cada mes.` : ` · sin bono · ${NF.money(me().price)} por cada clase que hagas`),
           h('p.muted', null, '¿Quieres cambiar de plan, de entrenador, tu nombre o tu email? Escríbenos y lo ajustamos.'),
           h('a.link-btn', { href: 'https://wa.me/34687386917', target: '_blank', rel: 'noopener' }, icon('wa'), 'Escribir por WhatsApp')))
     );

@@ -79,7 +79,7 @@ Deno.serve(async req => {
       if (!c.email) return json({ error: 'Este cliente no tiene email.' }, 400);
       const { data: p } = await db.from('payments').select('amount, status').eq('client_id', c.id).eq('month', month + '-01').maybeSingle();
       if (p && p.status === 'paid') return json({ error: 'Ese mes ya está pagado.' }, 400);
-      const amount = p ? Number(p.amount) : Number(c.price_per_session) * Math.max(c.sessions_per_month, await usedIn(db, c.id, month + '-01'));
+      const amount = p ? Number(p.amount) : Number(c.price_per_session) * await usedIn(db, c.id, month + '-01');
       const mName = MONTHS[Number(month.slice(5)) - 1];
       const first = String(c.full_name).split(' ')[0];
       const concept = `NORDFIT ${first} ${mName}`.toUpperCase();
@@ -116,7 +116,7 @@ ${button(site(req) + '/cuenta.html', 'Ir a mi área')}
       let extra = '';
       if (!isChange) {
         const used = await usedIn(db, r.client_id, r.to_date);
-        if (c && used >= c.sessions_per_month) extra = `<p style="line-height:1.55">Es una <strong>clase extra</strong> (ya ha usado su bono): si la aceptas, se suman ${money(Number(c.price_per_session))} a su pago del mes.</p>`;
+        if (c) extra = `<p style="line-height:1.55">Si la aceptas, se suman ${money(Number(c.price_per_session))} a su pago del mes (${used + 1} clases).</p>`;
       }
       const html = layout(isChange ? 'Nueva solicitud de cambio' : 'Nueva solicitud de clase', `
 <p style="line-height:1.55"><strong>${esc(c?.full_name || 'Un cliente')}</strong> ${isChange ? 'pide cambiar una sesión' : 'pide una clase'}:</p>

@@ -247,10 +247,10 @@ window.NF = (() => {
   const payment = (clientId, month) => mem.payments.find(p => p.client === clientId && p.month === month) || null;
   const bookingsOf = clientId => mem.bookings.filter(b => b.clients.includes(clientId))
     .sort((a, b) => tkey(a.date, a.h).localeCompare(tkey(b.date, b.h)));
-  // Importe del bono: precio por clase × clases al mes. El del mes suma además las clases
-  // extra (las que pasan del bono): precio por clase × el mayor de (bono, clases del mes)
+  // Importe del bono (previsto): precio por clase × clases al mes.
+  // Importe del mes: precio por clase × clases hechas ese mes
   const monthly = c => Math.round(c.price * c.sessions * 100) / 100;
-  const monthAmount = (c, used) => Math.round(c.price * Math.max(c.sessions, used) * 100) / 100;
+  const monthAmount = (c, used) => Math.round(c.price * used * 100) / 100;
   function usage(clientId, month) {
     const c = client(clientId);
     const p = payment(clientId, month);

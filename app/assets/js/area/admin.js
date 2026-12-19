@@ -132,12 +132,10 @@
   /* ---------------- Acciones de pago ---------------- */
   /* Editor de pago: marcar pagado en efectivo/transferencia, cambiar la forma
      de pago, la fecha o el importe, o volver a dejarlo pendiente */
-  // «Bono 8 clases + 2 extra = 10 × 40 € = 400 €»
+  // «10 clases × 40 € = 400 €»
   function billLine(c, month) {
     const u = NF.usage(c.id, month);
-    const n = Math.max(u.total, u.used);
-    const parts = u.total ? `Bono ${u.total} clases` + (u.extra ? ` + ${u.extra} extra` : '') : `Sin bono · ${u.used} clases`;
-    return `${NF.PLANS[c.plan].name} · ${parts} = ${n} × ${NF.money(c.price)} = ${NF.money(NF.monthAmount(c, u.used))}`;
+    return `${NF.PLANS[c.plan].name} · ${u.used} ${u.used === 1 ? 'clase' : 'clases'} × ${NF.money(c.price)} = ${NF.money(NF.monthAmount(c, u.used))}`;
   }
   function editPayment(p, preset = {}) {
     const c = NF.client(p.client);
@@ -300,8 +298,8 @@
     const u = NF.usage(c.id, month);
     const before = NF.db().requests.filter(x => x.status === 'pending' && !x.from && x.client === c.id && x.id !== r.id
       && x.to.date.startsWith(month) && (x.created || '') < (r.created || '')).length;
-    const extra = u.used + before >= u.total;
-    return extra ? `Clase extra (+${NF.money(c.price)})` : `Dentro del bono (${Math.min(u.total, u.used + before + 1)}/${u.total})`;
+    const n = u.used + before + 1;
+    return `+${NF.money(c.price)} · clase ${n} del mes` + (n > u.total ? ' (fuera del bono)' : '');
   }
   const requestText = r => r.from ? `${whenShort(r.from)} → ${whenShort(r.to)}` : `${whenShort(r.to)} · ${classInfo(r)}`;
   function requestRows(list, tagKind) {
@@ -506,7 +504,7 @@
     const m = modal({
       title: `Reservar · ${NF.dayLabel(date)}`,
       body: h('div.adm-form', null, h('label', { for: 'add-h' }, 'Hora'), tm, who, sel, trainerWrap,
-        h('p.muted.small', null, 'La sesión se descuenta del bono del cliente; si ya lo ha usado, se cobra aparte como clase extra. Para parejas se reserva para los dos.')),
+        h('p.muted.small', null, 'La sesión se suma al pago del mes del cliente (precio por clase). Para parejas se reserva para los dos.')),
       actions: [h('button.link-btn', { type: 'button', onclick: () => m.close() }, 'Cancelar'), btn('Reservar', { noIcon: true, onclick: async () => {
         const grp = groupAt(f.h);
         if (!sel.value) { toast(grp ? 'No hay clientes de grupo activos.' : 'No hay clientes activos.', 'warn'); return; }
