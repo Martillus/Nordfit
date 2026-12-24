@@ -41,11 +41,15 @@
     <a class="adm-brand" href="index.html" aria-label="Ir a la web pública">
       <img src="assets/img/nordfit-logo.svg" alt="" width="40" height="27"><span>Panel</span>
     </a>
+    <span class="adm-current" data-current aria-hidden="true"></span>
+    <button type="button" class="adm-burger" data-burger aria-expanded="false" aria-controls="adm-menu" aria-label="Abrir menú"><span></span><span></span></button>
+    <div class="adm-menu" id="adm-menu">
     <nav class="adm-nav" aria-label="Secciones del panel" data-nav></nav>
     <div class="adm-side__foot">
       <span class="adm-user" data-user></span>
       <button type="button" class="link-btn link-btn--light" data-password>Cambiar contraseña</button>
       <button type="button" class="link-btn link-btn--light" data-logout>Cerrar sesión</button>
+    </div>
     </div>
   </aside>
   <main class="adm-main" id="main" tabindex="-1" data-main></main>

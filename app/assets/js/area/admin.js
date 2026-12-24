@@ -23,6 +23,18 @@
   const navEl = document.querySelector('[data-nav]');
   const userEl = document.querySelector('[data-user]');
   let navBtns = [];
+  // Menú del panel en móvil y tablet: botón que despliega las secciones
+  const side = document.querySelector('.adm-side');
+  const burger = document.querySelector('[data-burger]');
+  const currentEl = document.querySelector('[data-current]');
+  const setMenu = open => {
+    side.classList.toggle('is-open', open);
+    burger.setAttribute('aria-expanded', String(open));
+    burger.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
+  };
+  burger.addEventListener('click', () => setMenu(!side.classList.contains('is-open')));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && side.classList.contains('is-open')) { setMenu(false); burger.focus(); } });
+  document.addEventListener('click', e => { if (side.classList.contains('is-open') && !side.contains(e.target)) setMenu(false); });
   const loadingEl = document.querySelector('[data-loading]');
   function boot() {
     const s = me();
@@ -81,18 +93,27 @@
     if (!allowed.includes(view)) view = allowed[0];
     state.view = view;
     navBtns.forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
+    currentEl.textContent = (NAV[me().role].find(x => x[0] === view) || [])[1] || '';
+    setMenu(false);
     main.replaceChildren(views[view]());
     updateBadge();
     main.focus({ preventScroll: true });
     window.scrollTo(0, 0);
     try { history.replaceState(null, '', '#' + view); } catch (e) { /* file:// */ }
   }
+  // En el móvil las tablas se ven como fichas: cada celda lleva el nombre de su columna
+  const labelTables = root => root.querySelectorAll('table.tbl').forEach(t => {
+    const names = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+    t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (names[i] && !td.hasAttribute('colspan')) td.dataset.label = names[i]; }));
+  });
+  new MutationObserver(() => labelTables(main)).observe(main, { childList: true, subtree: true });
   const refresh = () => { main.replaceChildren(views[state.view]()); updateBadge(); };
   // Solicitudes que le tocan a quien ha entrado (Sergio, como dueño, ve todas)
   const myRequests = () => NF.requestsFor(isOwner() ? null : me().trainer);
   function updateBadge() {
     const n = myRequests().length;
     navBtns.forEach(b => { const c = b.querySelector('.nav-count'); if (c) { c.textContent = n || ''; c.hidden = !n; } });
+    burger.classList.toggle('has-dot', !!n);
   }
   // Al volver a la pestaña se recargan los datos: otra persona del equipo o un cliente pueden haber cambiado algo
   document.addEventListener('visibilitychange', async () => {
@@ -784,7 +805,7 @@
       h('div.toolbar', null,
         missing ? h('button.mini-btn', { type: 'button', onclick: () => run(() => NF.ensureMonth(m), n => `${n} cargos creados para ${NF.monthName(m)}.`) }, icon('plus'), `Crear cargos del mes (${missing})`) : null,
         h('button.mini-btn', { type: 'button', onclick: csv, disabled: !pays.length }, 'Exportar CSV para la gestoría'),
-        h('p.muted.small', null, 'El botón de WhatsApp abre un mensaje ya escrito para recordar el pago.')),
+        h('p.muted.small', null, '«Recordar por mail» envía al cliente un email con el importe y los datos de pago.')),
       pays.length ? h('div.table-wrap', null, h('table.tbl.tbl--dark', null,
         h('thead', null, h('tr', null, ['Cliente', 'Plan', 'Importe', 'Estado', 'Pagado con', ''].map(t => h('th', { scope: 'col' }, t)))),
         h('tbody', null, rows))) : h('p.muted', null, 'Este mes aún no tiene cargos.'));

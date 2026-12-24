@@ -133,6 +133,10 @@ body:has(.mbar) .toast { bottom: 96px; }
 
 .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
 .tabs::-webkit-scrollbar { display: none; }
+@media (max-width: 559px) {
+  .tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; overflow: visible; margin-inline: 0; padding-inline: 0; padding-bottom: 8px; }
+  .tabs button { padding: 12px 10px; border-radius: 8px; text-align: center; }
+}
 .tabs button { position: relative; padding: 16px 18px; font-family: var(--f-display); font-weight: 600; font-size: .9rem; color: var(--steel); white-space: nowrap; border-radius: 8px 8px 0 0; transition: color .3s, background .3s; }
 .tabs button:hover { color: var(--silver); }
 .tabs button[aria-selected="true"] { color: var(--graphite); background: var(--paper); }
@@ -304,13 +308,26 @@ body:has(.mbar) .toast { bottom: 96px; }
 .adm-nav button:hover { color: var(--silver); background: rgba(207, 212, 219, .05); }
 .adm-nav button[aria-current="page"] { color: var(--night); background: var(--silver); }
 .adm-side__foot { margin-top: auto; display: grid; gap: 4px; justify-items: start; padding: 0 8px; }
+.adm-menu { display: contents; }
+.adm-current, .adm-burger { display: none; }
 @media (max-width: 999px) {
-  .adm-side { height: auto; flex-direction: row; align-items: center; gap: 12px; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line-dark); overflow-x: auto; scrollbar-width: none; }
-  .adm-side::-webkit-scrollbar { display: none; }
+  .adm-side { height: auto; flex-direction: row; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-right: 0; border-bottom: 1px solid var(--line-dark); }
+  .adm-brand { padding: 0; }
   .adm-brand span { display: none; }
-  .adm-nav { display: flex; gap: 2px; }
-  .adm-nav button { white-space: nowrap; padding: 9px 12px; font-size: .84rem; }
-  .adm-side__foot { display: none; }
+  .adm-current { display: block; flex: 1; min-width: 0; font-family: var(--f-display); font-weight: 700; font-size: .95rem; color: var(--silver); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .adm-burger { display: grid; place-content: center; gap: 6px; width: 44px; height: 44px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line-dark); }
+  .adm-burger { position: relative; }
+  .adm-burger.has-dot::after { content: ''; position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--due-d); }
+  .adm-burger span { display: block; width: 18px; height: 1.5px; background: var(--silver); transition: transform .3s var(--ease-out); }
+  .adm-side.is-open .adm-burger span:first-child { transform: translateY(3.75px) rotate(45deg); }
+  .adm-side.is-open .adm-burger span:last-child { transform: translateY(-3.75px) rotate(-45deg); }
+  .adm-menu { display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: calc(100vh - 64px); max-height: calc(100dvh - 64px); overflow-y: auto; padding: 12px 12px 20px; background: var(--ink); border-bottom: 1px solid var(--line-dark); box-shadow: 0 24px 40px rgba(0, 0, 0, .4); }
+  .adm-side.is-open .adm-menu { display: grid; gap: 16px; }
+  .adm-nav { display: grid; gap: 2px; }
+  .adm-nav button { padding: 13px 14px; font-size: .95rem; }
+  .adm-side__foot { display: grid !important; gap: 8px; justify-items: start; margin: 0 !important; padding: 12px 14px 0 !important; border-top: 1px solid var(--line-dark); white-space: normal !important; }
+  .adm-side__foot [data-reset] { display: none; }
+  .adm-user { margin: 0 0 2px; }
 }
 .adm-main { padding: clamp(24px, 4vw, 48px) clamp(16px, 3.5vw, 48px) 80px; min-width: 0; outline: none; }
 .view { display: grid; gap: 24px; }
@@ -565,3 +582,19 @@ body:has(.mbar) .toast { bottom: 96px; }
 .req-kind { font-weight: 500; color: var(--steel); }
 /* Área de cliente: clases extra */
 .extra-note { margin: 6px 0 0; font-size: .82rem; color: var(--steel); }
+
+/* Móvil: las tablas del panel pasan a fichas (una por fila) */
+@media (max-width: 699px) {
+  .adm .table-wrap { overflow: visible; }
+  .adm .tbl { min-width: 0; display: block; }
+  .adm .tbl thead { display: none; }
+  .adm .tbl tbody { display: grid; gap: 12px; }
+  .adm .tbl tr { display: grid; gap: 10px; padding: 16px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line-dark); }
+  .adm .tbl th, .adm .tbl td { display: block; position: relative; padding: 0; border: 0; text-align: left; }
+  .adm .tbl td[data-label] { padding-left: calc(35% + 12px); min-height: 1.4em; }
+  .adm .tbl td[data-label]::before { content: attr(data-label); position: absolute; left: 0; top: .15em; width: 35%; font-family: var(--f-display); font-size: .74rem; font-weight: 600; color: var(--steel); }
+  .adm .tbl tr > :first-child { font-size: 1.05rem; padding: 0 0 4px; }
+  .adm .tbl tr > :first-child::before { content: none; }
+  .adm .tbl .num { padding-right: 0; text-align: left; }
+  .adm .tbl .actions { display: flex; justify-content: flex-start; padding-top: 4px; }
+}
