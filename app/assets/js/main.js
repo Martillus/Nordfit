@@ -44,7 +44,22 @@
   // Al entrar con el enlace del email la sesión se guarda después de cargar la página: se actualiza al momento
   window.addEventListener('nf-session', applyAccount);
 
-  if (!hasGSAP) { document.querySelector('.loader')?.remove(); return; }
+  if (!hasGSAP) {
+    document.querySelector('.loader')?.remove();
+    // Sin animaciones (librería sin cargar): el menú del móvil se abre y cierra igual
+    const m = document.querySelector('.menu'), bg = document.querySelector('.burger');
+    if (m && bg) {
+      const set = open => {
+        html.classList.toggle('menu-open', open);
+        m.style.visibility = open ? 'visible' : ''; m.style.clipPath = open ? 'none' : '';
+        bg.setAttribute('aria-expanded', String(open)); bg.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
+      };
+      bg.addEventListener('click', () => set(!html.classList.contains('menu-open')));
+      m.querySelectorAll('a').forEach(a => a.addEventListener('click', () => set(false)));
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+    }
+    return;
+  }
   const { gsap } = window;
   gsap.registerPlugin(window.ScrollTrigger);
   const ST = window.ScrollTrigger;

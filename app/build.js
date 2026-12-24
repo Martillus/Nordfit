@@ -126,9 +126,9 @@ function footer(meta) {
 }
 
 function scripts(meta) {
-  return `<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js"></script>
+  return `<script src="assets/js/vendor/gsap-3.12.5.min.js"></script>
+<script src="assets/js/vendor/ScrollTrigger-3.12.5.min.js"></script>
+<script src="assets/js/vendor/lenis-1.1.13.min.js"></script>
 ${[].concat(meta.js || []).map(j => `<script src="assets/js/${j}"></script>`).join('\n')}
 <script src="assets/js/main.js"></script>
 </body>
